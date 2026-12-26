@@ -1,6 +1,23 @@
 # Architecture
 
-`frello` is a zero-dependency, local-first issue tracker built on **SQLite WAL + FTS5** and a **SHA-256 content-addressed store (CAS)**.
+`frello` is a local-first, post-human issue tracker built on **SQLite WAL + FTS5** and a **SHA-256 content-addressed store (CAS)**.
+
+## Design Boundary — Physics, Not Handcuffs
+
+`frello` enforces **irreversible invariants**, never **how an agent must think or work**. Strong agents must stay free inside the environment; human rituals must not turn the tracker into a prison.
+
+**Belongs in `frello` core (physics):**
+- Leases, fencing tokens, DAG dependencies, transitive `stale` invalidation, and append-only event replay.
+- Real SHA-256 CAS proof verification and independent verifier separation (`worker != verifier`).
+- Opt-in `outbox` hooks and `required_caps` so external tools can observe transitions without coupling.
+
+**Explicitly kept OUT of `frello` core (human/harness habits):**
+- Fixed multi-column kanban workflows (e.g. mandatory `review -> simplify -> commit` lanes).
+- Hardcoded integrations with specific memory systems, review CLIs, or git commit/push styles.
+- Reasoning templates, emoji/tone formatting, or prose bloat inside the tracker protocol.
+- Human approval gates outside the three real boundaries: `taste`, `money`, `irreversible`.
+
+External skills (`code-review`, `code-simplifier`, `auto-commit`, memory lookups) operate as independent agents or `outbox` hooks *outside* the core.
 
 ## Core Invariants
 
