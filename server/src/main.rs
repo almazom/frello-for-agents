@@ -23,6 +23,8 @@ struct Identity {
     may_decide: bool,
     #[serde(default)]
     auto_scope: bool,
+    #[serde(default)]
+    review_only: bool,
     token: String,
 }
 #[derive(Clone)]
@@ -168,6 +170,13 @@ fn tools(ro: bool, may_decide: bool) -> Vec<V> {
     }
     out
 }
+fn permitted(user: &Identity) -> Vec<V> {
+    let mut list = tools(user.read_only, user.may_decide);
+    if user.review_only {
+        list.retain(|t| t["name"] == "cassette_verify");
+    }
+    list
+}
 async fn rpc(State(app): State<App>, headers: HeaderMap, Json(req): Json<V>) -> Response {
     if headers.contains_key("origin") {
         return StatusCode::FORBIDDEN.into_response();
@@ -202,6 +211,7 @@ async fn rpc(State(app): State<App>, headers: HeaderMap, Json(req): Json<V>) -> 
             read_only: false,
             may_decide: false,
             auto_scope: false,
+            review_only: false,
             token: String::new(),
         };
         &scoped
@@ -229,12 +239,9 @@ async fn rpc(State(app): State<App>, headers: HeaderMap, Json(req): Json<V>) -> 
             json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"frello-server","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
-        "tools/list" => json!({"tools":tools(user.read_only,user.may_decide)}),
+        "tools/list" => json!({"tools":permitted(user)}),
         "tools/call" => {
-            let Some(tool) = tools(user.read_only, user.may_decide)
-                .into_iter()
-                .find(|t| t["name"] == p["name"])
-            else {
+            let Some(tool) = permitted(user).into_iter().find(|t| t["name"] == p["name"]) else {
                 return error(-32602, "Unknown or forbidden tool");
             };
             let empty = json!({});
@@ -421,14 +428,28 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                         (None, Some(v)) if !v.trim().is_empty() => v,
                         _ => return Err("Expected one current option or a nonempty reply"),
                     };
+                    if card["review_escalation"] == true {
+                        card["review_escalation"] = json!(false);
+                        card["phase"] = json!(if answer == "Вернуть исполнителю" {
+                            "ready"
+                        } else {
+                            "icebox"
+                        });
+                        card["consecutive_failures"] = json!(0);
+                        card["retry_requested"] = json!(answer == "Вернуть исполнителю");
+                    }
                     card["pending"] = json!(false);
                     card["decision"] = json!({"answer":answer,"question":card["question"],"actor":u.actor,"revision":card["revision"]});
                 }
-                "cassette_edit" if card["state"] == "open" && a.as_object().unwrap().len() > 2 => {}
+                "cassette_edit"
+                    if card["state"] == "open"
+                        && card["review_escalation"] != true
+                        && a.as_object().unwrap().len() > 2 => {}
                 "cassette_claim"
                     if card["state"] == "open"
                         || (card["state"] == "claimed" && (!active || owner)) =>
                 {
+                    card["retry_requested"] = json!(false);
                     card["actor"] = json!(u.actor);
                     card["state"] = json!("claimed");
                     lease = "start";
@@ -440,22 +461,20 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                         "{:x}",
                         Sha256::digest(a["evidence"].as_str().unwrap().as_bytes())
                     ));
+                    card["auto_review"] = json!(true);
                     card["state"] = json!("submitted");
                 }
                 "cassette_verify" if card["state"] == "submitted" && !owner => {
+                    card["auto_review"] = json!(false);
                     if a["pass"] == true {
+                        card["consecutive_failures"] = json!(0);
                         card["verifier"] = json!(u.actor);
                         card["verdict"] = a["verdict"].clone();
                         card["state"] = json!("verified");
                     } else {
                         deck::reset(&mut card);
                         card["fail_count"] = json!(card["fail_count"].as_i64().unwrap_or(0) + 1);
-                        let fails = card["consecutive_failures"].as_i64().unwrap_or(0) + 1;
-                        card["consecutive_failures"] = json!(fails);
-                        card["last_rejection"] = a["verdict"].clone();
-                        if fails >= 3 {
-                            card["phase"] = json!("blocked")
-                        }
+                        deck::reject(&mut card, &a["verdict"], u.review_only);
                     }
                 }
                 _ => return Err("Invalid state, lease or actor"),

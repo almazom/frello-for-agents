@@ -176,12 +176,41 @@ pub fn reset(card: &mut V) {
     for k in ["actor", "verifier", "verdict", "evidence", "sha256"] {
         card[k] = V::Null
     }
+    card["retry_requested"] = json!(false);
+    card["auto_review"] = json!(false);
     card["state"] = json!("open");
     card["completed"] = json!([]);
 }
+pub fn reject(card: &mut V, verdict: &V, automatic: bool) {
+    let fails = card["consecutive_failures"].as_i64().unwrap_or(0) + 1;
+    card["consecutive_failures"] = json!(fails);
+    card["last_rejection"] = verdict.clone();
+    card["retry_requested"] = json!(automatic && fails < 3);
+    if fails >= 3 {
+        card["phase"] = json!("blocked");
+        card["review_escalation"] = json!(true);
+        card["pending"] = json!(true);
+        card["question"] = json!("Три проверки подряд не пройдены. Что делать с задачей?");
+        card["options"] = json!(["Отложить", "Вернуть исполнителю"]);
+        card["recommendation"] = verdict.clone();
+        card["decision"] = V::Null;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn three_reviews_stop() {
+        let mut c = json!({});
+        for i in 1..=3 {
+            reset(&mut c);
+            reject(&mut c, &json!("needs evidence"), true);
+            assert_eq!(c["retry_requested"], i < 3);
+            assert_eq!(c["pending"] == true, i == 3);
+        }
+        assert_eq!(c["phase"], "blocked");
+    }
     #[test]
     fn cannot_skip_checks() {
         let mut c = json!({"checklist":["one","two"]});
