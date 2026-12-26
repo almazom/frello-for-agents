@@ -161,7 +161,7 @@ pub async fn invalidate(
         c["phase"] = json!("stale");
         c["revision"] = json!(c["revision"].as_i64().unwrap() + 1);
         let event = json!({"action":"cassette_invalidate","revision":c["revision"],"actor":actor,"arguments":{"source":id}});
-        tx.execute("UPDATE cassettes SET card=$2,lease_until=NULL,updated_at=clock_timestamp() WHERE id=$1",&[&cid,&c]).await.map_err(|_|DB)?;
+        tx.execute("UPDATE cassettes SET card=$2,code_source=NULL,lease_until=NULL,updated_at=clock_timestamp() WHERE id=$1",&[&cid,&c]).await.map_err(|_|DB)?;
         tx.execute(
             "INSERT INTO events(cassette,event) VALUES($1,$2)",
             &[&cid, &event],

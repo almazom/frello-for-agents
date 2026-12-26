@@ -1,5 +1,6 @@
 mod coder;
 mod deck;
+mod fleet;
 mod review;
 mod rework;
 use axum::{
@@ -258,7 +259,17 @@ async fn rpc(State(app): State<App>, headers: HeaderMap, Json(req): Json<V>) -> 
             if !valid(&tool["inputSchema"], args) {
                 return error(-32602, "Invalid arguments");
             }
-            match execute(&app.db, user, p["name"].as_str().unwrap(), args).await {
+            let mut args = args.clone();
+            if let Some(source) = p["_meta"].get("fleet") {
+                if !matches!(
+                    p["name"].as_str(),
+                    Some("cassette_code" | "cassette_submit")
+                ) {
+                    return error(-32602, "Unexpected source input");
+                }
+                args["_fleet"] = source.clone();
+            }
+            match execute(&app.db, user, p["name"].as_str().unwrap(), &args).await {
                 Ok(value) => {
                     json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value})
                 }
@@ -403,6 +414,19 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
             {
                 return Err("Waiting for a human decision");
             }
+            if let Some(s) = a.get("_fleet") {
+                if !owner
+                    || !active
+                    || card["state"] != "claimed"
+                    || (name == "cassette_submit" && !coder::requested(&card))
+                {
+                    return Err("Snapshot requires leased code dispatch");
+                }
+                fleet::attach(&key, &mut card, s)?;
+                tx.execute("UPDATE cassettes SET code_source=$2 WHERE id=$1", &[&id, s])
+                    .await
+                    .map_err(|_| DB)?;
+            }
             match name {
                 "cassette_note" => {
                     if internal {
@@ -527,6 +551,18 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
             card["retry_requested"] = json!(false);
             card["rework_pending"] = json!(true);
         }
+        let release_source = matches!(name, "cassette_edit" | "cassette_claim" | "cassette_reopen")
+            || card["state"] == "verified"
+            || (internal && name == "cassette_note")
+            || (name == "cassette_decide" && card["phase"] == "icebox");
+        if release_source && card.get("fleet_repo").is_some() {
+            tx.execute("UPDATE cassettes SET code_source=NULL WHERE id=$1", &[&id])
+                .await
+                .map_err(|_| DB)?;
+            if card["state"] != "verified" {
+                fleet::clear(&mut card);
+            }
+        }
         if name == "cassette_edit" {
             card["code_job"] = json!(false);
             card["rework_pending"] = json!(false);
@@ -576,7 +612,7 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
         if matches!(name, "cassette_create" | "cassette_edit") {
             deck::validate(&tx, &key, &id, &card).await?;
         }
-        let event = json!({"action":name,"actor":u.actor,"revision":card["revision"],"arguments":a,"sha256":card["sha256"]});
+        let event = json!({"action":name,"actor":u.actor,"revision":card["revision"],"arguments":fleet::event_args(a),"sha256":card["sha256"]});
         tx.execute(
             "INSERT INTO events(cassette,event) VALUES($1,$2)",
             &[&id, &event],

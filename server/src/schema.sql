@@ -49,3 +49,4 @@ CREATE INDEX IF NOT EXISTS pending_reviews ON cassettes(updated_at)
  WHERE card @> '{"state":"submitted","auto_review":true}';
 CREATE INDEX IF NOT EXISTS pending_rework ON cassettes(updated_at)
  WHERE card @> '{"state":"open","rework_pending":true}';
+ALTER TABLE cassettes ADD COLUMN IF NOT EXISTS code_source jsonb;
