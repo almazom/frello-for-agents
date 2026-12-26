@@ -31,9 +31,40 @@ class Desktop:
 
     def linked(self, card):
         refs = set(card.get('threads') or [])
-        return [t for t in self.threads(card['project']) if t['id'] in refs or
+        matched = [t for t in self.threads(card['project']) if t['id'] in refs or
                 t['link'] in refs or unquote(t['link']).replace('https://app.t3.codes/threads/',
                 't3-thread://v2/') in refs]
+
+        # T3 omits completed delegated tasks from thread list. Only resolve
+        # explicitly linked children, without reading any messages.
+        project = self.projects.get(card['project'])
+        if not project:
+            return matched
+        for ref in sorted(refs):
+            tid = ref
+            if ref.startswith('https://app.t3.codes/threads/'):
+                tid = unquote(ref.rsplit('/',1)[-1])
+            elif ref.startswith('t3-thread://v2/'):
+                tid = ref.rsplit('/',1)[-1]
+            if not re.fullmatch(r'thread:delegated-task:[a-zA-Z0-9%:._-]{1,400}',tid):
+                continue
+            if any(row['id']==tid for row in matched):
+                continue
+            try:
+                t = json.loads(self.cli('thread','show','--messages','0','--json',tid))['thread']
+                if (not t or t['threadId']!=tid or t['projectId']!=project['id']
+                        or t.get('archived') or not t.get('parentThreadId')
+                        or not re.fullmatch(r'https://app[.]t3[.]codes/threads/[\w-]+/[\w%:.-]+',t['link'])):
+                    continue
+                canonical = unquote(t['link']).replace('https://app.t3.codes/threads/','t3-thread://v2/')
+                if ref not in (tid,t['link'],canonical):
+                    continue
+                ready = t['status']=='completed' and not t.get('activeRunId') and t.get('pendingRequestCount')==0
+                matched.append(dict(id=tid,link=t['link'],title=t['title'],ready=ready,
+                                    settled=bool(t.get('settled'))))
+            except (sp.SubprocessError,KeyError,ValueError):
+                continue
+        return matched
 
     def decide(self, req, call):
         prior = call('get', {'id':req['id']})

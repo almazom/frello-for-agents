@@ -82,8 +82,8 @@ function draw(){
  const plan=(c.plan||[]).map((s,i)=>esc((i+1)+'. '+s)).join('\n');
  const targets=old?[]:(current.linked||[]);
  const ready=targets.filter(t=>t.ready);
- const selectedRoute=old||reply?'':(current.resumeChoice??(targets.length===1&&ready.length===1?ready[0].id:''));
- const route=deciding&&!reply?'<label class="route">После решения<select id="resume">'+options([['','Только записать решение'],...ready.map(t=>[t.id,'Продолжить · '+t.title])],selectedRoute)+'</select></label>'+(targets.length&&!ready.length?'<p class="mini">Тред занят или закрыт. Автозапуск недоступен.</p>':''):'';
+ const selectedRoute=old||reply?'':(current.resumeChoice??(targets.length===1&&ready.length===1&&!ready[0].settled?ready[0].id:''));
+ const route=deciding&&!reply?'<label class="route">После решения<select id="resume">'+options([['','Только записать решение'],...ready.map(t=>[t.id,(t.settled?'Возобновить завершённый тред · ':'Продолжить · ')+t.title])],selectedRoute)+'</select></label>'+(targets.length&&!ready.length?'<p class="mini">Тред занят или закрыт. Автозапуск недоступен.</p>':''):'';
  const jump=targets.map(t=>'<a class="thread" href="'+esc(t.link)+'" target="_blank" rel="noopener noreferrer">↗ '+esc(t.title)+'</a>').join('');
  const links=jump?'':(c.threads||[]).map(t=>/^t3-thread:\/\/v2\/[\w%:/.-]+$/.test(t)?'<a href="'+esc(t)+'">Открыть тред</a>':esc(t)).join('\n');
  $('body').innerHTML='<div class="flex between crumb"><button data-act="back">'+ic('back')+'<span class="code">'+short(c)+'</span></button>'+badge(c)+'</div><h2>'+esc(c.title)+'</h2><div class="flex between"><strong>Главное</strong><div class="flex small"><button data-act="prev" aria-label="Назад" '+(pos?'':'disabled')+'>'+ic('left')+'</button>Шаг '+(pos+1)+' из '+h.length+'<button data-act="next" aria-label="Вперёд" '+(old?'':'disabled')+'>'+ic('right')+'</button></div></div><p>'+esc(c.human||c.acceptance||c.title)+'</p><div class="mini">'+fmt(e.at)+' · '+esc(actions[e.action.slice(9)])+' · '+esc(e.actor)+'</div>'+jump+question+route+

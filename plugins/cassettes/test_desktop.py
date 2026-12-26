@@ -42,3 +42,35 @@ class Decisions(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.d.decide(self.req,self.store)
         self.d.cli.assert_not_called()
+
+
+class CompletedChild(unittest.TestCase):
+    def setUp(self):
+        self.d = Desktop({'projects':{'demo':{'id':'p'}}})
+        tid = 'thread:delegated-task:command%3Atest'
+        self.card = dict(project='demo',threads=[tid])
+        self.child = dict(threadId=tid,parentThreadId='parent',projectId='p',title='test',
+                          link='https://app.t3.codes/threads/env/thread%3Adelegated-task%3Acommand%253Atest',
+                          settled=True,status='completed',pendingRequestCount=0)
+        self.d.threads = Mock(return_value=[])
+
+    def linked(self):
+        import json
+        self.d.cli = Mock(return_value=json.dumps({'thread':self.child}))
+        rows = self.d.linked(self.card)
+        self.d.cli.assert_called_once_with('thread','show','--messages','0','--json',self.child['threadId'])
+        return rows
+
+    def test_completed_child_not_listed(self):
+        row, = self.linked()
+        self.assertTrue(row['ready'] and row['settled'])
+
+    def test_other_project(self):
+        self.child['projectId']='other'
+        self.assertEqual(self.linked(),[])
+
+    def test_waiting_or_archived(self):
+        self.child['pendingRequestCount']=1
+        self.assertFalse(self.linked()[0]['ready'])
+        self.child['archived']=True
+        self.assertEqual(self.linked(),[])
