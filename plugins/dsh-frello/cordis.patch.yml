@@ -1,0 +1,24 @@
+# @almazom/dsh-frello bundle layer for DeepSeek Harness (DSH).
+#
+# Configure `defaultDir` and `allowedDirs` in your profile override or edit
+# this patch after linking the plugin into your DSH profile.
+#
+# Routes:
+#   GET  /dsh-frello/v1/health
+#   GET  /dsh-frello/v1/status
+#   GET  /dsh-frello/v1/queue?role=planner|worker|verifier&limit=20
+#   POST /dsh-frello/v1/seed    {title, mode:'cool'|'fast', constraints?, budget?}
+#   POST /dsh-frello/v1/archive {id, reason?}
+- insert:
+  - id: dsh-frello
+    name: '@almazom/dsh-frello'
+    config:
+      enabled: true
+      frelloBin: frello
+      defaultDir: .frello
+      allowedDirs:
+        - .frello
+      timeoutMs: 10000
+      bodyLimit: 32768
+      maxBuffer: 262144
+      logPath: null

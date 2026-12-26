@@ -1,0 +1,39 @@
+{
+  "name": "@almazom/dsh-frello",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "index.mjs",
+  "license": "MIT",
+  "description": "Zero-dependency DeepSeek Harness (DSH) plugin exposing frello-for-agents HTTP routes (/dsh-frello/v1/*) with strict --dir allowlisting, two-speed seed (cool intent vs fast task), and explicit cooling archive.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/almazom/frello-for-agents.git",
+    "directory": "plugins/dsh-frello"
+  },
+  "homepage": "https://github.com/almazom/frello-for-agents/tree/main/plugins/dsh-frello",
+  "keywords": [
+    "frello",
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "issue-tracker",
+    "ai-agents",
+    "local-first"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "exports": {
+    ".": "./index.mjs",
+    "./core": "./core.mjs",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
