@@ -112,7 +112,7 @@ def api(req):
     if req['op']=='create':
         if req['project'] not in desktop.projects:
             raise ValueError()
-        args = {k:req[k] for k in ('project','title','human','acceptance','agent') if k in req}
+        args = {k:req[k] for k in ('project','title','human','acceptance','agent','kind','phase','before','after','parent','kill_test','operator_checks','checklist') if req.get(k)}
         if req.get('thread'):
             target = next((t for t in desktop.threads(req['project']) if t['id']==req['thread']),None)
             if not target:

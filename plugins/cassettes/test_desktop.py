@@ -21,6 +21,13 @@ class Decisions(unittest.TestCase):
             self.d.decide(self.req,self.store)
         self.d.cli.assert_called_once()
 
+    def test_planning_does_not_dispatch(self):
+        for fields in [dict(phase='icebox'),dict(blocked_by=['prerequisite'])]:
+            self.store.side_effect = [dict(revision=2,pending=True,**fields)]
+            with self.assertRaises(ValueError):
+                self.d.decide(self.req,self.store)
+            self.d.cli.assert_not_called()
+
     def test_wrong_thread(self):
         with self.assertRaises(ValueError):
             self.d.decide(dict(self.req,resume='other'),self.store)

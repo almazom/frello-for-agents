@@ -71,6 +71,8 @@ class Desktop:
         if not prior.get('pending') or prior['revision']!=req['revision']:
             raise ValueError()
         target = req.get('resume')
+        if target and (prior.get('phase','ready')!='ready' or prior.get('blocked_by') or req.get('reply')):
+            raise ValueError()
         if target and not any(t['id']==target and t['ready'] for t in self.linked(prior)):
             raise ValueError()
         card = call('decide',{k:req[k] for k in ('id','revision','choice','reply') if k in req})
@@ -81,7 +83,7 @@ class Desktop:
                        "версию и решение. Если кассета свободна, продолжи согласованную работу "
                        "в рамках исходного поручения. Сохрани ограничения на внешние действия.")
             try:
-                if not any(t['id']==target and t['ready'] for t in self.linked(card)):
+                if not card.get('available',True) or not any(t['id']==target and t['ready'] for t in self.linked(card)):
                     card['dispatch']='busy'
                 else:
                     self.cli('thread','send',target,'-',message=message)

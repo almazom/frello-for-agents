@@ -2,13 +2,53 @@ const $=id=>document.getElementById(id),icons={tape:'<rect x="2" y="5" width="20
 const ic=k=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[k]+'</svg>';
 'use strict';
 const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const states={open:'В очереди',claimed:'В работе',submitted:'Проверка',verified:'Готово',pending:'Нужен я'};
-const actions={create:'Создана',edit:'Изменена',claim:'Взята в работу',submit:'Сдана',verify:'Проверка',decide:'Решение'};
+const states={idea:'Идеи',forming:'Проработка',icebox:'Icebox',blocked:'Заблокировано',stale:'Устарело',cancelled:'Отменено',open:'В очереди',claimed:'В работе',submitted:'Проверка',verified:'Готово',pending:'Нужен я'};
+const actions={progress:'Прогресс',note:'Заметка',invalidate:'Результат устарел',reopen:'Переоткрыта',create:'Создана',edit:'Изменена',claim:'Взята в работу',submit:'Сдана',verify:'Проверка',decide:'Решение'};
 const fmt=t=>new Date(t).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-const state=c=>c.pending?'pending':c.state;
+function state(c){
+ if(c.pending)return 'pending';
+ if(c.phase && c.phase!=='ready')return c.phase;
+ if(c.blocked_by?.length)return 'blocked';
+ if(c.state==='claimed' && c.available)return 'open';
+ return c.state;
+}
+const kinds={intent:'Намерение',epic:'Эпик',task:'Задача'};
+const phases={ready:'В очередь',idea:'Идея',forming:'Проработка',icebox:'Icebox'};
+const tags=c=>[kinds[c.kind],...(c.tags||[]),c.checklist?.length?c.checklist.filter(x=>c.completed?.includes(x)).length+'/'+c.checklist.length:'',c.note_count?'Заметок: '+c.note_count:''].filter(Boolean).map(esc).join(' · ');
+function relations(c){
+ const rows=[];
+ for(const [label,ids] of [['Входит в',[c.parent]],['Зависит от',c.depends_on],['В составе',c.children],['Заменяет',[c.supersedes]]]){
+  for(const id of ids||[]){
+   if(!id)continue;
+   const dest=cards.find(x=>x.id===id&&x.project===c.project);
+   rows.push('<div class="mini">'+label+'</div>'+(dest?'<button class="link relation" data-id="'+esc(id)+'">'+esc(dest.title)+' · '+esc(states[state(dest)])+'</button>':esc(id)));
+  }
+ }
+ return fold('list','Связи · '+rows.length,rows.join(''));
+}
+function fields(c,names){
+ return Object.entries(names).filter(([k])=>c[k]?.length).map(([k,label])=>'<b>'+label+'</b>\n'+(Array.isArray(c[k])?c[k].map(x=>'• '+esc(x)).join('\n'):esc(c[k]))).join('\n\n');
+}
+function extras(c,h,old){
+ const notes=h.filter(x=>x.action==='cassette_note').map(x=>{
+  const a=x.arguments;return '<b>'+esc(x.actor)+' · '+fmt(x.at)+'</b>\n'+[a.text,a.approach&&'Тупик · '+a.approach,a.reason,a.source].filter(Boolean).map(esc).join('\n');
+ });
+ const checks=(c.checklist||[]).map(x=>(c.completed?.includes(x)?'✓ ':'□ ')+esc(x));
+ const cost=[c.points&&c.points+' балл.',c.tokens_used&&'Использовано '+c.tokens_used+' ток.',c.budget_tok&&'Бюджет '+c.budget_tok+' ток.',c.fail_count&&'Возвратов '+c.fail_count].filter(Boolean).map(esc).join(' · ');
+ return fold('info','Было → стало',fields(c,{before:'Было',after:'Стало'}))+
+ fold('check','Как проверить',fields(c,{operator_checks:'Действия',acceptance:'Критерии'}))+
+ fold('list','Готовность · '+checks.filter(x=>x.startsWith('✓')).length+' / '+checks.length,checks.join('\n'))+
+ (old?'':relations(c))+fold('chat','Обсуждение · '+notes.length,notes.join('\n\n'))+
+ fold('info','Оценка и расход',cost);
+}
+function machine(c){
+ return fields(c,{story:'Пользовательская история',agent:'Инструкция',constraints:'Ограничения',preconditions:'До начала',skills:'Навыки',required_caps:'Возможности',files:'Файлы',checks:'Проверки',sources:'Источники',kill_test:'Когда остановиться',last_rejection:'Причина возврата'})+
+ [c.priority&&'Приоритет '+c.priority,c.risk&&'Риск '+c.risk,...(c.dead_paths||[]).map(x=>'Тупик · '+x.approach+' → '+x.reason)].filter(Boolean).map(x=>'\n'+esc(x)).join('');
+}
+
 const badge=c=>'<span class="badge '+(c.pending?'gold':c.state==='verified'?'green':'small')+'">'+esc(states[state(c)])+'</span>';
 const options=(values,current)=>values.map(([k,v])=>'<option value="'+esc(k)+'" '+(k===current?'selected':'')+'>'+esc(v)+'</option>').join('');
-const short=c=>esc(c.project)+' · '+esc(c.id.slice(0,8));
+const short=c=>esc(c.code||'CAS-'+c.id.slice(0,8).toUpperCase())+' · '+esc(catalog[c.project]||c.project);
 let catalog={},creating=false,cards=[],scope='',tab='',actor='',q='',current=null,seq=0,pos=0,choice=0,busy=false,answer='',reply=false;
 const hash=()=>new URLSearchParams(location.hash.slice(1));
 async function request(op,args={}){
@@ -23,10 +63,13 @@ function projects(){
 }
 function createForm(){
  creating=true;seq++;current=null;$('msg').textContent='';
- $('body').innerHTML='<h2>Новая кассета</h2><form id="create"><label>Проект<select required name="project">'+options([['','Выберите проект'],...Object.entries(catalog)],scope)+'</select></label><label>Связанный тред<select name="thread"></select></label><label>Название<input name="title" required maxlength="160" placeholder="Что сделать?"></label><label>Результат для человека<textarea name="human" maxlength="1000" placeholder="Что должно измениться?"></textarea></label><label>Критерии приёмки<textarea name="acceptance" maxlength="1000" placeholder="Как проверить результат?"></textarea></label><label>Инструкции агенту<textarea name="agent" maxlength="1000"></textarea></label></form>';
+ $('body').innerHTML='<h2>Новая кассета</h2><form id="create"><label>Проект<select required name="project">'+options([['','Выберите проект'],...Object.entries(catalog)],scope)+'</select></label><label>Связанный тред<select name="thread"></select></label><label>Название<input name="title" required maxlength="160" placeholder="Что сделать?"></label><div class="flex"><label>Тип<select name="kind">'+options(Object.entries(kinds),'task')+'</select></label><label>Назначение<select name="phase">'+options(Object.entries(phases),'ready')+'</select></label></div><label id="stop" hidden>Когда отказаться от эпика<input name="kill_test" maxlength="400"></label><label>Результат для человека<textarea name="human" maxlength="1000" placeholder="Что должно измениться?"></textarea></label><label>Критерии приёмки<textarea name="acceptance" maxlength="1000" placeholder="Как проверить результат?"></textarea></label><details><summary>Подробности</summary><label>Входит в<select name="parent"></select></label><label>Было<textarea name="before" maxlength="600"></textarea></label><label>Стало<textarea name="after" maxlength="600"></textarea></label><label>Как проверить · по строкам<textarea name="operator_checks" maxlength="1000"></textarea></label><label>Чек-лист · по строкам<textarea name="checklist" maxlength="1000"></textarea></label><label>Инструкции агенту<textarea name="agent" maxlength="1000"></textarea></label></details></form>';
  $('foot').innerHTML='<button data-act="back">Отмена</button><button class="primary" type="submit" form="create">Создать</button>';
  const f=$('create'),{project,thread}=f.elements;
+ f.elements.kind.onchange=()=>{const epic=f.elements.kind.value==='epic';$('stop').hidden=!epic;f.elements.kill_test.required=epic};
  async function load(){
+  f.elements.parent.innerHTML=options([['','Без родителя'],...cards.filter(x=>x.project===project.value&&['intent','epic'].includes(x.kind)&&x.state==='open'&&x.phase!=='cancelled').map(x=>[x.id,x.title])],'');
+
   const key=project.value;thread.innerHTML=options([['','Без привязки']],'');
   if(!key)return;
   try {const ts=await request('threads',{project:key});
@@ -37,6 +80,8 @@ function createForm(){
  f.onsubmit=async ev=>{
   ev.preventDefault();if(busy)return;
   const data=Object.fromEntries(new FormData(f));data.title=data.title.trim();
+  if(data.kind!=='epic')delete data.kill_test;
+  for(const field of ['operator_checks','checklist']) data[field]=[...new Set(data[field].split('\n').map(x=>x.trim()).filter(Boolean))];
   if(!data.title){f.elements.title.focus();return}
   busy=true;$('scope').disabled=true;
   try{const c=await request('create',data);scope=c.project;tab=actor=q='';cards.unshift(c);projects();show(c);$('msg').textContent='Кассета создана и добавлена в очередь.'}
@@ -49,12 +94,12 @@ function list(){
  const names=[...new Set(selected.map(c=>c.actor).filter(Boolean))].sort();
  if(!names.includes(actor)&&actor!=='-')actor='';
  const a=selected.filter(c=>!actor||(actor==='-'?!c.actor:c.actor===actor));
- const tabs=[['','Все'],['pending','Нужен я'],...Object.entries(states).filter(([k])=>k!=='pending')];
+ const tabs=[['','Все'],['pending','Нужен я'],...Object.entries(states).filter(([k])=>k!=='pending'&&(k===tab||k==='icebox'||a.some(c=>state(c)===k)))];
  $('body').innerHTML='<div class="tabs">'+tabs.map(([k,v])=>'<button data-tab="'+k+'" class="'+(k===tab?'active':'')+'">'+v+' '+a.filter(c=>!k||state(c)===k).length+'</button>').join('')+'</div><div class="flex" id="filters"><input id="query" aria-label="Поиск" placeholder="Поиск…" value="'+esc(q)+'"><select id="actor" aria-label="Исполнитель">'+options([['','Все исполнители'],['-','Не назначен'],...names.map(n=>[n,n])],actor)+'</select></div><div id="items"></div>';
  $('foot').innerHTML='';
  function rows(){
- const items=a.filter(c=>(!tab||state(c)===tab)&&[c.id,c.title,c.project,c.human,c.question,c.actor].join(' ').toLowerCase().includes(q.toLowerCase()));
- $('items').innerHTML=items.map(c=>'<button class="item" data-id="'+esc(c.id)+'"><div class="flex between"><span class="code">'+short(c)+'</span>'+badge(c)+'</div><b>'+esc(c.title)+'</b><p>'+esc(c.human||c.question||c.acceptance)+'</p><div class="mini">'+esc(c.actor||'Не назначен')+' · '+fmt(c.updated_at)+'</div></button>').join('')||'<div class="empty">Кассет по этому фильтру нет.<br><button class="link" id="all">Показать все проекты</button></div>';
+ const items=a.filter(c=>(!tab||state(c)===tab)&&[c.code,c.id,c.title,c.project,c.human,c.question,c.actor,c.tags,c.story,c.before,c.after].join(' ').toLowerCase().includes(q.toLowerCase()));
+ $('items').innerHTML=items.map(c=>'<button class="item" data-id="'+esc(c.id)+'"><div class="flex between"><span class="code">'+short(c)+'</span>'+badge(c)+'</div><b>'+esc(c.title)+'</b><p>'+esc(c.human||c.question||c.acceptance)+'</p><div class="mini">'+tags(c)+' · '+esc(c.actor||'Не назначен')+' · '+fmt(c.updated_at)+'</div></button>').join('')||'<div class="empty">Кассет по этому фильтру нет.<br><button class="link" id="all">Показать все проекты</button></div>';
  }
  $('query').oninput=e=>{q=e.target.value;rows()};$('actor').onchange=e=>{actor=e.target.value;list()};rows();
 }
@@ -66,7 +111,14 @@ function snapshot(c,i){
  for(const event of c.history.slice(0,i+1)){
  const a=event.arguments;
  Object.assign(d,a);
- if(a.question){d.pending=true;d.decision=null;d.recommendation=a.recommendation||''}
+ if(event.action==='cassette_reopen'||event.action==='cassette_invalidate'){d.state='open';d.actor=d.evidence=d.verdict=d.verifier=null;d.completed=[];if(event.action==='cassette_invalidate')d.phase='stale'}
+ if(event.action==='cassette_edit'&&a.checklist)d.completed=[];
+ if(event.action==='cassette_note'&&a.approach)d.dead_paths=[...(d.dead_paths||[]),a].slice(-8);
+ if(event.action==='cassette_edit'&&a.phase==='ready')d.consecutive_failures=0;
+ if(event.action==='cassette_verify'&&!a.pass){d.consecutive_failures=(d.consecutive_failures||0)+1;d.fail_count=(d.fail_count||0)+1;if(d.consecutive_failures>=3)d.phase='blocked'}
+ if(event.action==='cassette_verify'&&!a.pass){d.completed=[];d.evidence=null;d.last_rejection=a.verdict}
+
+ if(a.question){d.recommendation='';d.pending=true;d.decision=null;d.recommendation=a.recommendation||''}
  if(event.action==='cassette_decide'){d.pending=false;d.decision={answer:a.reply||a.choice,question:d.question}}
  if(event.action==='cassette_claim'){d.actor=event.actor;d.state='claimed'}
  if(event.action==='cassette_submit')d.state='submitted';
@@ -81,14 +133,14 @@ function draw(){
  const details=[c.info,c.actor&&'Исполнитель · '+c.actor,c.verifier&&'Проверил · '+c.verifier,c.verdict,c.evidence].filter(Boolean).map(esc).join('\n\n');
  const plan=(c.plan||[]).map((s,i)=>esc((i+1)+'. '+s)).join('\n');
  const targets=old?[]:(current.linked||[]);
- const ready=targets.filter(t=>t.ready);
+ const ready=(!c.phase||c.phase==='ready')&&!c.blocked_by?.length?targets.filter(t=>t.ready):[];
  const selectedRoute=old||reply?'':(current.resumeChoice??(targets.length===1&&ready.length===1&&!ready[0].settled?ready[0].id:''));
- const route=deciding&&!reply?'<label class="route">После решения<select id="resume">'+options([['','Только записать решение'],...ready.map(t=>[t.id,(t.settled?'Возобновить завершённый тред · ':'Продолжить · ')+t.title])],selectedRoute)+'</select></label>'+(targets.length&&!ready.length?'<p class="mini">Тред занят или закрыт. Автозапуск недоступен.</p>':''):'';
+ const route=deciding&&!reply?'<label class="route">После решения<select id="resume">'+options([['','Только записать решение'],...ready.map(t=>[t.id,(t.settled?'Возобновить завершённый тред · ':'Продолжить · ')+t.title])],selectedRoute)+'</select></label>'+(targets.length&&!ready.length?'<p class="mini">Проверь готовность кассеты и треда. Автозапуск недоступен.</p>':''):'';
  const jump=targets.map(t=>'<a class="thread" href="'+esc(t.link)+'" target="_blank" rel="noopener noreferrer">↗ '+esc(t.title)+'</a>').join('');
  const links=jump?'':(c.threads||[]).map(t=>/^t3-thread:\/\/v2\/[\w%:/.-]+$/.test(t)?'<a href="'+esc(t)+'">Открыть тред</a>':esc(t)).join('\n');
  $('body').innerHTML='<div class="flex between crumb"><button data-act="back">'+ic('back')+'<span class="code">'+short(c)+'</span></button>'+badge(c)+'</div><h2>'+esc(c.title)+'</h2><div class="flex between"><strong>Главное</strong><div class="flex small"><button data-act="prev" aria-label="Назад" '+(pos?'':'disabled')+'>'+ic('left')+'</button>Шаг '+(pos+1)+' из '+h.length+'<button data-act="next" aria-label="Вперёд" '+(old?'':'disabled')+'>'+ic('right')+'</button></div></div><p>'+esc(c.human||c.acceptance||c.title)+'</p><div class="mini">'+fmt(e.at)+' · '+esc(actions[e.action.slice(9)])+' · '+esc(e.actor)+'</div>'+jump+question+route+
  (c.decision?'<section class="decision"><h3>Решение</h3>'+esc(c.decision.question)+'<p class="green">'+esc(c.decision.answer)+'</p></section>':'')+
- fold('info','К сведению',details)+fold('list','Очередь и план',plan)+fold('agent','Для агента',[esc(c.agent),c.acceptance?'Приёмка · '+esc(c.acceptance):'',links].filter(Boolean).join('\n\n'))+
+ extras(c,h.slice(0,pos+1),old)+fold('info','К сведению',details)+fold('list','Очередь и план',plan)+fold('agent','Для агента',[machine(c),links].filter(Boolean).join('\n\n'))+
  (deciding?'<div class="mini">«Действуй» продолжит работу в выбранном треде. Свой ответ только записывается.</div>':'');
  if($('resume'))$('resume').onchange=e=>current.resumeChoice=e.target.value;
  if($('answer'))$('answer').oninput=e=>answer=e.target.value;
@@ -100,7 +152,7 @@ async function refresh(route=false){
  const token=++seq;$('msg').textContent='Обновляю…';
  try{
  const data=await request('list');if(token!==seq)return;
- catalog=data.projects||{};cards=data.items.sort((a,b)=>Number(!!b.pending)-Number(!!a.pending)||b.updated_at.localeCompare(a.updated_at));
+ catalog=data.projects||{};cards=data.items.sort((a,b)=>Number(!!b.pending)-Number(!!a.pending)||(b.priority_score||0)-(a.priority_score||0)||b.updated_at.localeCompare(a.updated_at));
  if(route){scope=hash().get('project')??(location.hash==='#all'?'':data.project);tab=actor=q='';current=null}
  projects();
  const tid=hash().get('thread');

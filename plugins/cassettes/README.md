@@ -41,3 +41,13 @@ automatically. Check the thread before a manual retry. Revisions protect
 against duplicate decisions. Local T3 and Frello do not share a transaction.
 
 Run `python3 -B -m unittest test_desktop` from this directory.
+
+## Planning and review
+
+The project view shows intents, epics and tasks together. New ideas can stay in
+Icebox until an agent moves them to ready. The form accepts a parent, visible
+before/after, operator checks and completion criteria. Epics need an explicit
+stop condition. The agent maintains the detailed card through MCP. Notes and
+past attempts are preserved in history. Short codes support search. Copy the
+UUID for API operations. Pending decisions cannot dispatch a linked thread
+while prerequisites are open or the card is outside the ready queue.
