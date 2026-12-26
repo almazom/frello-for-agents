@@ -103,7 +103,8 @@ Then let any agent run:
 frello next --ids
 frello claim t1 --actor worker-1
 frello sub t1 --fence 1 --file proof.log --summary "tests pass"
-frello ver t1 --actor verifier-1 --pass
+frello claim t1 --actor verifier-1 --role verify
+frello ver t1 --actor verifier-1 --pass --fence 2 --submit-seq 3
 frello status
 ```
 
