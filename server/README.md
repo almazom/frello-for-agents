@@ -135,3 +135,28 @@ review. Review the diff, check the base, run git apply --check and rerun
 tests before merging. The service never writes to the remote. A claim or
 edit supersedes a queued task. Gateway errors leave a ten-minute lease.
 The current runner supports plugins/cassettes/*.py and Python unittest only.
+
+## Per-task source snapshots
+
+For additional repositories, a trusted, project-bound MCP adapter may include a
+fleet object in tools/call params._meta on cassette_code, or on cassette_submit
+for server-code tasks. It contains repo, base (40-character Git commit ID) and
+files (UTF-8 text keyed by exact relative path). The adapter must check the
+checkout, approved paths and Git remote and scan for secrets before transmission.
+Do not send unapproved private material. Never accept caller-supplied metadata
+as an alternative to those checks.
+
+CODE_FLEET is a whitespace-separated set of SHA-256 digests of the scoped
+project key, a newline, then the registered repository ID. These are routing
+checks, not credentials. The server requires an active lease, low risk, a
+matching binding, and exact file-set equality (1–6 files, no extra context).
+The source column is separate from events and public card data. Successful
+verification, a manual reclaim, edit or handoff clears the input snapshot.
+Evidence and the patch are retained in project history. A blocked job can
+retain its snapshot while waiting for an owner decision.
+
+The runner edits in memory and checks syntax for supported languages or text
+format for supported documents. It never executes code from fleet snapshots.
+This differs from the built-in panel profile, which uses a pinned image and
+runs Python tests. The Git base is supplied by the adapter. Always review
+patches and test in the owning project before applying or publishing.
