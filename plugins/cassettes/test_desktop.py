@@ -51,6 +51,24 @@ class Decisions(unittest.TestCase):
         self.d.cli.assert_not_called()
 
 
+class Threads(unittest.TestCase):
+    def test_idle_readiness(self):
+        import json
+        desktop = Desktop({'projects': {'demo': {'id': 'p'}}})
+        thread = dict(threadId='one', title='Test', projectId='p', status='idle',
+                      link='https://app.t3.codes/threads/env/one')
+        for fields, expected in [({}, True),
+                                 (dict(activeRunId='', pendingRequestCount=0, archived=False), True),
+                                 (dict(activeRunId='run'), False),
+                                 (dict(pendingRequestCount=1), False),
+                                 (dict(archived=True), False)]:
+            with self.subTest(fields=fields):
+                desktop.cli = Mock(return_value=json.dumps([dict(thread, **fields)]))
+                row, = desktop.threads('demo')
+                self.assertIs(row['ready'], expected)
+                desktop.cli.assert_called_once_with('thread','list','--project','p','--json')
+
+
 class CompletedChild(unittest.TestCase):
     def setUp(self):
         self.d = Desktop({'projects':{'demo':{'id':'p'}}})
