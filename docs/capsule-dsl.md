@@ -1,25 +1,32 @@
 # Capsule DSL & JSONL IR v1
 
-`frello` separates its **read** and **write** formats to maximize token economy without sacrificing parser reliability.
+`frello` separates its **read** and **write** formats to maximize token economy, prompt-cache prefix stability, and parser reliability.
 
-## Read Format: `CAPSULE v1`
+## Read Format: `CAPSULE v1` (KNOWN prefix → DELTA tail)
+
+Static fields sit first so the KV-cache prefix stays byte-identical across state and lease changes. Volatile state, UTC lease anchors, and token estimate sit in the tail.
 
 ```text
-=== CAPSULE v1 e3.t7 (est: 126 tok) ===
+=== CAPSULE v1 e3.t7 ===
 N:e3.t7 ^e3 <e1.t2
-K:task S:claimed L:w2#v3 +14m
+K:task
 G:oauth_refresh_idempotent
 P:cmd(["pytest","auth/refresh_test.py"])==0; diff<120L
 C:no_schema_change
-B:tok=40k risk=low
---- DEAD PATHS ---
-X:dead(in_mem_mutex -> deadlock_on_async@sha:4b2e1109)
---- DEPS ---
-<e1.t2 [sealed] E:sha:77ab2c10("token_store uses sqlite wal")
 --- PARENT ---
 N:e3 | G:auth_resilience | P:all_children_sealed
-=== END CAPSULE ===
+S:claimed L:w2#v3 @12-26T07:15Z
+B:tok=40k risk=low
+--- DEPS ---
+<e1.t2 [sealed] E:sha:77ab2c10("token_store uses sqlite wal")
+--- DEAD PATHS ---
+X:dead(in_mem_mutex: deadlock_on_async@sha:4b2e1109)
+=== END CAPSULE (est: 126 tok) ===
 ```
+
+- `L:<holder>#v<fence> @MM-DDTHH:MMZ` — absolute UTC lease expiry (never drifts on forward, never busts KV-cache every minute).
+- `X:dead(<approach>: <reason>@sha:<8hex>)` — uses `:` so `->` stays reserved exclusively for graph edges.
+- `E:sha:<8hex>("...")` — cryptographic evidence pointer.
 
 ## Write Format: JSONL IR v1
 

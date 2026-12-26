@@ -52,7 +52,7 @@ on_dead_path = []
 "#;
 
 #[derive(Parser)]
-#[command(name = "frello", version = "1.0.0-alpha.2", about = "Post-human issue tracker for AI agents")]
+#[command(name = "frello", version = "1.0.0-alpha.3", about = "Post-human issue tracker for AI agents")]
 struct Cli {
     #[arg(long, global = true)]
     dir: Option<PathBuf>,
@@ -947,6 +947,28 @@ mod tests {
         let qid = ask_human(&db, &tid, "pick color?", "design", "blue|black", "p1").unwrap();
         assert!(qid.starts_with('q'));
         assert!(ask_human(&db, &tid, "empty cat?", "", "a|b", "p1").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_a3_capsule_known_prefix_stable_and_utc_anchor() {
+        let dir = std::env::temp_dir().join(format!("frello_a3_{}", uuid::Uuid::new_v4()));
+        let db = FrelloDB::open(dir.join("state.db")).unwrap();
+        db.init_schema().unwrap();
+        db.create_node("t1", "task", "keep_prefix", "exists(\"a.txt\")", "", "no_bloat", "", 40000, "low", "", 1000).unwrap();
+        db.recompute_node("t1", 1000).unwrap();
+        record_dead_path(&db, "t1", "in_mem_mutex", "deadlock", "", "async", "w1").unwrap();
+        let c1 = db.build_capsule("t1", 250, 1000).unwrap();
+        let (_, c2) = claim_node(&db, "t1", "w1", "work", 900, false, 250, 1_798_267_200_000).unwrap();
+
+        // Static KNOWN prefix (up to `S:`) stays byte-identical across lease acquisition!
+        let p1 = c1.split("\nS:").next().unwrap();
+        let p2 = c2.split("\nS:").next().unwrap();
+        assert_eq!(p1, p2);
+        // Absolute UTC anchor instead of relative +14m.
+        assert!(c2.contains("L:w1#v1 @"));
+        // X:dead uses `:` instead of `->`.
+        assert!(c2.contains("X:dead(in_mem_mutex: deadlock)"));
         let _ = fs::remove_dir_all(&dir);
     }
 

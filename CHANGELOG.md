@@ -1,5 +1,25 @@
 # Changelog — frello
 
+## 1.0.0-alpha.3 (2026-12-26) — KV-cache CAPSULE v1 prefix, @UTC anchors & slim agent register
+
+**Channel:** alpha · **Build:** 3 · **Tag:** `v1.0.0-alpha.3`
+
+### Простым языком
+По итогам 3 волн **`posthuman-linguist-expert`** обновили формат `CAPSULE v1`: неизменная часть задачи теперь всегда идёт сверху (отлично ложится в KV-кэш), срок аренды пишется как абсолютное время UTC `@MM-DDTHH:MMZ` вместо `+14m`, а внутри `X:dead(...)` убрали коллизию с `->`. Параллельно сжали внешний скилл `agent-communication-style` с `252` строк (`17.4 KB`) до `49` (`2.8 KB`, экономия **`83.7%`** на каждой загрузке), сохранив полный архив в `agentic-language`.
+
+### Технически
+- **CAPSULE v1 (`src/capsule.rs`, `src/db.rs`, `docs/capsule-dsl.md`):** порядок `KNOWN:` (`N: K: G: P: C: KTEST: PARENT`) → `DELTA:` (`S: L: B: DEPS DEAD PATHS`), `(est: N tok)` перенесён в футер `=== END CAPSULE ===`; чистая функция `format_utc_anchor(ms)` без зависимостей; `X:dead(approach: reason@sha:8hex)`.
+- **Tests (`src/main.rs`):** добавлен `test_a3_capsule_known_prefix_stable_and_utc_anchor` (проверяет байт-в-байт идентичность верхнего префикса при захвате аренды).
+
+### Проверка
+- [x] `cargo test --release` — 17/17 OK (0 warnings)
+- [x] Все 3 задачи `i6` (`l1.frello`, `l1.skills`, `l1.rel`) закрыты через сам `frello` (`sealed=4`)
+
+### Известные ограничения
+- Это `alpha.3` сборка на Rust (`aarch64-apple-darwin`); следующий шаг — Linux кросс-сборка и переход в `beta.1`.
+
+---
+
 ## 1.0.0-alpha.2 (2026-12-26) — post-human Unix primitives & leak cleanup
 
 **Channel:** alpha · **Build:** 2 · **Tag:** `v1.0.0-alpha.2`

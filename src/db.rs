@@ -981,7 +981,7 @@ impl FrelloDB {
             (Some(h), Some(f), Some(e)) => Some(CapsuleLease {
                 holder_id: h,
                 fencing_token: f,
-                ttl_min: ((e - cur_ms) / 60_000).max(0),
+                expires_at_ms: e,
             }),
             _ => None,
         };
