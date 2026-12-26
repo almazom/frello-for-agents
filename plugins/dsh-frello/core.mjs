@@ -3,10 +3,10 @@
  *
  * Security invariants:
  *  - Uses execFile (never a shell) so user input cannot inject commands.
- *  - Always places `--dir <path>` AFTER the subcommand (`frello <cmd> --dir <path> --json`).
- *  - Restricts `--dir` to an explicit realpath allowlist; rejects traversal or symlinks escaping it.
+ *  - Always places `--dir <path>` AFTER the subcommand (frello 0.1.3/1.1.2 CLI rule).
+ *  - Restricts `--dir` to an explicit realpath allowlist; rejects traversal or unknown paths.
  *  - Bounds stdout/stderr buffer and execution timeout.
- *  - Strict validation on nodeId, role, limit, mode, budget, title, constraints, and reason.
+ *  - Strict validation on nodeId, role, limit, mode, budget, title, and reason.
  *
  * @module @almazom/dsh-frello/core
  */
@@ -73,11 +73,9 @@ export function buildFrelloArgs(subcommand, extraArgs, targetDir) {
 
 /** Create a frello runner bound to config defaults. */
 export function createFrelloCore(options = {}) {
-  const frelloBin = String(options.frelloBin || process.env.FRELLO_BIN || 'frello')
-  const defaultDir = String(options.defaultDir || '.frello')
-  const allowedDirs = Array.isArray(options.allowedDirs) && options.allowedDirs.length > 0
-    ? options.allowedDirs
-    : [defaultDir]
+  const frelloBin = String(options.frelloBin || 'frello')
+  const defaultDir = String(options.defaultDir || '')
+  const allowedDirs = Array.isArray(options.allowedDirs) ? options.allowedDirs : [defaultDir]
   const timeoutMs = Math.max(1000, Math.min(30000, Number(options.timeoutMs) || 10000))
   const maxBuffer = Math.max(16384, Math.min(2 * 1024 * 1024, Number(options.maxBuffer) || 262144))
 
@@ -143,10 +141,7 @@ export function createFrelloCore(options = {}) {
     if (res.status !== 200) return res
     return {
       status: 200,
-      body: {
-        ok: true,
-        ...(typeof res.body === 'object' && res.body && !Array.isArray(res.body) ? res.body : { data: res.body }),
-      },
+      body: { ok: true, ...(typeof res.body === 'object' && res.body && !Array.isArray(res.body) ? res.body : { data: res.body }) },
     }
   }
 

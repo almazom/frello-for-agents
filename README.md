@@ -121,6 +121,7 @@ frello status
 
 - [Architecture & SQLite](docs/architecture.md)
 - [Integrations & MCP (`frello mcp`)](docs/integrations.md)
+- [Plugins (`dsh-frello` for DeepSeek Harness)](plugins/README.md)
 - [Capsule DSL & JSONL IR](docs/capsule-dsl.md)
 - [Strict DoD Template](docs/dod-template.md)
 - [Animation Storyboard](docs/animation-storyboard.md)

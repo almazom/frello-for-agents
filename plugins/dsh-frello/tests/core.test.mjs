@@ -7,7 +7,7 @@ import test from 'node:test'
 
 import { buildFrelloArgs, createFrelloCore, resolveAllowedDir, validateNodeId } from '../core.mjs'
 
-const FRELLO_BIN = process.env.FRELLO_BIN || 'frello'
+const FRELLO_BIN = 'frello'
 
 test('buildFrelloArgs always places --dir after subcommand', () => {
   const args = buildFrelloArgs('seed', ['Hello', '--task'], '/tmp/demo/.frello')
@@ -28,7 +28,7 @@ test('validateNodeId blocks flag injection and garbage', () => {
   assert.throws(() => validateNodeId(''), /invalid node id/)
 })
 
-test('live core lifecycle: health, validation, symlink escape, seed cool/fast, queue separation, archive', async () => {
+test('live core lifecycle: health, seed cool/fast, queue separation, archive', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-frello-test-'))
   const fdir = path.join(tmp, '.frello')
   try {
@@ -43,16 +43,25 @@ test('live core lifecycle: health, validation, symlink escape, seed cool/fast, q
     assert.equal(h.status, 200)
     assert.equal(h.body.ok, true)
 
-    assert.equal((await core.seed({ title: '--help' })).status, 400)
-    assert.equal((await core.queue({ role: 'admin' })).status, 400)
-    assert.equal((await core.seed({ title: 'Valid title', mode: 'yolo' })).status, 400)
+    // Flag-like title must be rejected before spawning frello
+    const bad = await core.seed({ title: '--help' })
+    assert.equal(bad.status, 400)
 
+    const badRole = await core.queue({ role: 'admin' })
+    assert.equal(badRole.status, 400)
+
+    const badMode = await core.seed({ title: 'Valid title', mode: 'yolo' })
+    assert.equal(badMode.status, 400)
+
+    // Symlink pointing outside allowedDirs must be rejected by realpathSync
     const escapeLink = path.join(tmp, 'escape-link')
     fs.symlinkSync('/etc', escapeLink)
-    assert.equal((await core.status(escapeLink)).status, 403)
+    const esc = await core.status(escapeLink)
+    assert.equal(esc.status, 403)
 
+    // Leading-dash constraints/reason must not break clap flag parsing
     const cool = await core.seed({
-      title: 'Cooling idea from unit test (UTF-8 проверка)',
+      title: 'Cooling idea from unit test (русский текст)',
       mode: 'cool',
       constraints: '--not-a-flag; ttl=14d',
       budget: 50000,

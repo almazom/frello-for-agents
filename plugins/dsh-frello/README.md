@@ -1,74 +1,38 @@
-# `@almazom/dsh-frello`
+# `@almazom/dsh-frello` — DeepSeek Harness Plugin
 
-Zero-dependency [DeepSeek Harness (DSH)](https://github.com/deepseek-ai) plugin that exposes [`frello-for-agents`](https://github.com/almazom/frello-for-agents) over exact HTTP routes on the DSH web lane.
+Official **first plugin** for **`frello for agents`** (`v1.1.2+`), exposing a hardened local HTTP seam inside **DeepSeek Harness (DSH)** over your repository's `.frello/` SQLite WAL database.
 
-Built for local-first idea capture, two-speed intake (**cool intent** with 14-day cooling-off vs **fast evening task**), and explicit Go/No-Go archiving before heavy planning.
+## Routes
+- `GET /dsh-frello/v1/health` — plugin status + independent `frello doctor` report
+- `GET /dsh-frello/v1/status` — node state counts & token usage
+- `GET /dsh-frello/v1/queue?role=planner|worker|verifier&limit=20` — ready candidates
+- `POST /dsh-frello/v1/seed` — `{ title, mode: 'cool' | 'fast', constraints?, budget? }`
+- `POST /dsh-frello/v1/archive` — `{ id, reason? }`
 
-## Requirements
+## Security invariants
+- Uses `execFile(..., { shell: false })` — zero shell interpolation.
+- Strict `realpath` allowlist on `allowedDirs` (path traversal returns HTTP `403`).
+- Strict `node_id`, `role`, `mode`, and body-size validation (`400` / `405`).
+- Auth-gated via DSH `ctx.connection.requestRejection` (unauthenticated requests return `401`).
+- Verified against DSH `0.3.0-rc.3` (`ctx.effect(() => ctx.webServer.register(...))`).
 
-* Node.js `>= 18`
-* `frello` binary available in `PATH` (or configured via `frelloBin` / `FRELLO_BIN`)
-* DeepSeek Harness (DSH) with `webServer` and `connection` services
-
-## Installation
-
-1. Link the plugin into your DSH profile:
-
-   ```bash
-   ln -sfn /path/to/frello-for-agents/plugins/dsh-frello \
-     ~/.dsh/profiles/web/node_modules/@almazom/dsh-frello
-   ```
-
-2. Add `@almazom/dsh-frello` to `dependencies` and `dsh.profile.bundles` in `~/.dsh/profiles/web/package.json`:
-
-   ```json
-   {
-     "dependencies": {
-       "@almazom/dsh-frello": "link:/path/to/frello-for-agents/plugins/dsh-frello"
-     },
-     "dsh": {
-       "profile": {
-         "bundles": ["@almazom/dsh-frello"]
-       }
-     }
-   }
-   ```
-
-3. Set `defaultDir` and `allowedDirs` to your project `.frello` directory in your profile patch or `cordis.patch.yml`, then restart the DSH web lane.
-
-## HTTP API
-
-All routes sit behind the host lane's authentication guard (`connection.requestRejection`).
-
-* **`GET /dsh-frello/v1/health`** — runs `frello doctor --json` and returns plugin health.
-* **`GET /dsh-frello/v1/status`** — runs `frello status --json` and returns node counts & token usage.
-* **`GET /dsh-frello/v1/queue?role=planner|worker|verifier&limit=20`** — lists ready tasks (`worker`) or forming intents (`planner`). Rejects unknown roles with `400`.
-* **`POST /dsh-frello/v1/seed`** — creates a new node:
-  * `{ "title": "...", "mode": "cool", "constraints": "...", "budget": 50000 }` → creates a `forming` intent.
-  * `{ "title": "...", "mode": "fast" }` → creates a `ready` task directly (`--task`).
-* **`POST /dsh-frello/v1/archive`** — archives a node explicitly:
-  * `{ "id": "i1", "reason": "ttl_14d_expired" }` → runs `frello abandon`.
-
-## Security Model
-
-* **No shell interpolation:** uses `child_process.execFile(..., { shell: false })`.
-* **CLI flag safety:** always passes `--dir <path>` after the subcommand, passes `--constraints=<val>` and `--reason=<val>` using `=`, and rejects leading `-` titles and malformed node IDs.
-* **Directory allowlist:** resolves symlinks via `fs.realpathSync` and returns `403` for any target outside `allowedDirs`.
-* **Bounded I/O:** enforces `bodyLimit` (default 32 KB, UTF-8 safe `Buffer.concat`), `maxBuffer` (default 256 KB), and `timeoutMs` (default 10 s).
-
-## Running Tests
-
-```bash
-cd plugins/dsh-frello
-node --test tests/*.test.mjs
+## Install in a DSH Profile
+```json
+{
+  "dependencies": {
+    "@almazom/dsh-frello": "link:/path/to/frello-for-agents/plugins/dsh-frello"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": ["@almazom/dsh-frello"]
+    }
+  }
+}
 ```
 
-Set `FRELLO_BIN=/path/to/frello` if `frello` is not in `PATH`.
+Then edit `plugins/dsh-frello/cordis.patch.yml` to set your `defaultDir`, `allowedDirs`, and `frelloBin` (default: `frello`), run `pnpm install`, and restart your DSH lane.
 
-## Rollback
-
-Remove `@almazom/dsh-frello` from `dsh.profile.bundles` in your DSH profile `package.json` and restart the web lane.
-
-## License
-
-MIT — see the repository root [`LICENSE`](../../LICENSE).
+## Tests
+```bash
+node --test tests/*.test.mjs
+```

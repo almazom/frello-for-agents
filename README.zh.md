@@ -119,6 +119,7 @@ frello status
 
 - [架构与 SQLite](docs/zh/architecture.md)
 - [集成指南与 MCP（`frello mcp`）](docs/zh/integrations.md)
+- [插件生态（`dsh-frello` DeepSeek Harness 插件）](plugins/zh/README.md)
 - [Capsule DSL 与 JSONL IR](docs/zh/capsule-dsl.md)
 - [严格 DoD 模板](docs/zh/dod-template.md)
 - [动画分镜](docs/zh/animation-storyboard.md)

@@ -1,17 +1,17 @@
-# Plugins for `frello-for-agents`
+**English** &middot; [Русский](ru/README.md) &middot; [中文](zh/README.md)
 
-This directory hosts official and community integrations that connect `frello` (the agent-native CLI issue tracker) to agent harnesses, editors, and companion apps.
+# frello Plugins
+
+Official plugin ecosystem for **`frello for agents`**. Core stays a tiny zero-dep Rust binary (`1.7 MB`); harness integrations live cleanly as standalone plugins here.
 
 ## Available Plugins
 
-* **`dsh-frello`** ([`plugins/dsh-frello/`](./dsh-frello/)) — Zero-dependency ESM plugin for **DeepSeek Harness (DSH)** exposing `frello` HTTP routes (`/dsh-frello/v1/*`) with strict `--dir` allowlisting, no shell interpolation, bounded timeouts/buffers, and structured JSONL logging.
+- **[`dsh-frello`](dsh-frello/README.md)** — Official **DeepSeek Harness (DSH)** plugin (`@almazom/dsh-frello`). Mounts `/dsh-frello/v1/*` HTTP seam (`health`, `status`, `queue`, `seed`, `archive`) with strict allowlist, auth gate, and `execFile` isolation. Tested on DSH `0.3.0-rc.3`.
 
-## Plugin Standards
+## Want to Add a Plugin?
+Keep plugins self-contained under `plugins/<harness>-frello/` with:
+- zero hardcoded personal paths or secrets,
+- its own tests,
+- a short `README.md` with install & rollback steps.
 
-Every plugin shipped under `plugins/<name>/` must follow these rules:
-
-* **Zero personal paths or secrets:** never hardcode machine-specific home directories, API keys, or private hostnames. Resolve `frello` from `PATH` or an explicit config/environment variable (`FRELLO_BIN`).
-* **Safe subprocess execution:** use argument arrays (`execFile` / `Command::new`), never shell strings. Always pass `--dir <path>` **after** the subcommand (`frello <cmd> --dir <path> --json`).
-* **Explicit boundaries:** validate all directory targets against an allowlist (`realpath`) and validate node IDs, roles, modes, and body sizes before spawning `frello`.
-* **Self-contained tests:** include runnable tests that create a temporary `.frello` workspace and clean it up automatically.
-* **Clear documentation:** provide a `README.md` with installation, configuration, endpoints/commands, security model, and rollback instructions.
+For stdio MCP integration (Claude Code, Cursor, OpenCode, Codex), see [`docs/integrations.md`](../docs/integrations.md).

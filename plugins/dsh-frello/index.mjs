@@ -1,7 +1,8 @@
 /**
  * Host half of @almazom/dsh-frello.
  *
- * Zero-dependency Cordis plugin for DeepSeek Harness (DSH) exposing:
+ * Mounts exact HTTP routes on the DSH stable web server (same convention as
+ * @almazom/dsh-plan-bridge):
  *   GET  /dsh-frello/v1/health
  *   GET  /dsh-frello/v1/status
  *   GET  /dsh-frello/v1/queue?role=planner|worker|verifier&limit=20
@@ -26,9 +27,9 @@ export const ARCHIVE_PATH = '/dsh-frello/v1/archive'
 
 const DEFAULTS = {
   enabled: true,
-  frelloBin: process.env.FRELLO_BIN || 'frello',
-  defaultDir: '.frello',
-  allowedDirs: ['.frello'],
+  frelloBin: 'frello',
+  defaultDir: '/path/to/your/repo/.frello',
+  allowedDirs: ['/path/to/your/repo/.frello'],
   timeoutMs: 10000,
   bodyLimit: 32768,
   maxBuffer: 262144,
@@ -120,13 +121,15 @@ export function apply(ctx, config) {
   const core = createFrelloCore(settings)
 
   function register(routePath, method, handler) {
-    ctx.webServer.registerRoute({
+    ctx.effect(() => ctx.webServer.register({
       path: routePath,
       kind: 'exact',
       handler: async (req, res) => {
         const rej = checkRequestRejection(ctx.connection, req)
         if (rej) {
-          replyJson(res, rej.status ?? 403, { ok: false, error: rej.message ?? 'forbidden' })
+          const status = typeof rej === 'number' ? rej : (rej.status ?? 403)
+          const msg = typeof rej === 'number' ? (rej === 401 ? 'unauthorized' : 'forbidden') : (rej.message ?? 'forbidden')
+          replyJson(res, status, { ok: false, error: msg })
           return
         }
         if (req.method !== method) {
@@ -144,7 +147,7 @@ export function apply(ctx, config) {
           replyJson(res, sc, { ok: false, error: err?.message || 'internal error' })
         }
       },
-    })
+    }), `dsh-frello: ${routePath}`)
   }
 
   register(HEALTH_PATH, 'GET', async (_req, url) => {
