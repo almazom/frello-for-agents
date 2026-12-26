@@ -1,3 +1,5 @@
+> **Fork addition** — [PostgreSQL cassette server and MCP API](server/README.md). The documentation below covers the upstream CLI.
+
 <p align="center">
   <strong>English</strong> &middot; <a href="README.ru.md">Русский</a> &middot; <a href="README.zh.md">中文</a>
 </p>
