@@ -3,20 +3,34 @@ name: Rust CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "assets/**"
+      - "*.md"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "assets/**"
+      - "*.md"
+
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   rust:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Run Rust unit & concurrency tests
-        run: cargo test --release
+        run: cargo test --locked
       - name: Build release binary & check cold start
         run: |
-          cargo build --release
+          cargo build --release --locked
           ./target/release/frello --version
