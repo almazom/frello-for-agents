@@ -29,6 +29,8 @@ Task coordination uses `frello` (local SQLite, no human board).
 4. `frello_sub` with real proof; a DIFFERENT actor verifies via `frello_ver`.
 ```
 
+> **CLI 输出约定：** 成功时 `frello` 将结果（或 JSON）写入 **stdout**，退出码 `0`。失败时将错误信封（`--json` 下为 `{"ok":false,"error":{...}}`，文本模式下为 `ERR_* | hint:`）写入 **stderr**，退出码 `1`（状态/运行错误）或 `2`（参数/语法错误）。
+
 ## 手动验证服务
 
 ```bash

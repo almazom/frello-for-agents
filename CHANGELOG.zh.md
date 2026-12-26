@@ -2,6 +2,26 @@
 
 # 更新日志 — frello
 
+## 1.1.2 (2026-12-26) — 并发加固（角色白名单、正向状态匹配与 `doctor` 漂移检测）
+
+**渠道：** stable · **标签：** `v1.1.2`
+
+### 通俗说明
+修复在真实 6 Worker + 1 Verifier 多进程压测中捕获的 livelock：`claim --role` 严格校验并归一化 `work|worker` 与 `verify|verifier`，`evaluate_state` 改为正向匹配 `= 'work'`，`frello doctor` 独立校验状态漂移与未知 `lease_kind`，并明确记录 `stdout`/`stderr`/退出码约定。
+
+### 技术细节
+- **角色校验（`src/leases.rs`）：** 新增 `canonical_lease_kind()`，拒绝未知角色（`ERR_DSL_SYNTAX`），并将 `worker -> work`、`verifier -> verify` 归一化。
+- **状态机（`src/db.rs`）：** 将 `lease_kind != 'verify'` 改为正向 `COALESCE(json_extract(payload, '$.args.lease_kind'), 'work') = 'work'`。
+- **Doctor（`src/main.rs`）：** 新增 `unknown_lease_kinds` 与 `state_mismatches` 独立核验。
+- **输出约定（`docs/{,ru/,zh/}integrations.md`、`--help`）：** 明确记录 `stdout + rc=0` 与 `stderr + rc=1/2`。
+
+### 验证
+- [x] `cargo test --release` — 24/24 通过
+- [x] 真实多进程并发压测（6 Worker + 1 Verifier）：全部 `sealed`，`frello doctor --json` → `ok: true`
+- [x] 意图 `i9`（`v112.e1`–`v112.e4`）已在 `.frello/state.db` 归档封存
+
+---
+
 ## 1.1.1 (2026-12-26) — 验证完整性补丁（MCP 证据读取、`ver --auto` 修复与死胡同优先级）
 
 **渠道：** stable · **标签：** `v1.1.1`

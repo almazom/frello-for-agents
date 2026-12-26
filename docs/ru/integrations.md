@@ -29,6 +29,8 @@ Task coordination uses `frello` (local SQLite, no human board).
 4. `frello_sub` with real proof; a DIFFERENT actor verifies via `frello_ver`.
 ```
 
+> **Контракт вывода CLI:** при успехе `frello` пишет результат (или JSON) в **stdout** с кодом `0`. При ошибке — конверт `{"ok":false,"error":{...}}` (с `--json`) или `ERR_* | hint:` в **stderr** с кодом `1` (ошибка состояния/выполнения) или `2` (синтаксис/аргументы).
+
 ## Ручная проверка сервера
 
 ```bash

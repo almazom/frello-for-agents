@@ -53,7 +53,7 @@ on_dead_path = []
 "#;
 
 #[derive(Parser)]
-#[command(name = "frello", version = env!("CARGO_PKG_VERSION"), about = "Post-human issue tracker for AI agents")]
+#[command(name = "frello", version = env!("CARGO_PKG_VERSION"), about = "Post-human issue tracker for AI agents (stdout+rc=0 on ok, stderr+rc=1/2 on error)")]
 struct Cli {
     #[arg(long, global = true)]
     dir: Option<PathBuf>,
@@ -337,25 +337,40 @@ fn run(cli: Cli) -> Result<i32> {
                 return Ok(1);
             }
             let db = FrelloDB::open(&dbp)?;
+            let now = now_ms();
             let qc: String = db.conn.query_row("PRAGMA quick_check;", [], |r| r.get(0))?;
             let jm: String = db.conn.query_row("PRAGMA journal_mode;", [], |r| r.get(0))?;
-            let exp: i64 = db.conn.query_row("SELECT COUNT(*) FROM leases WHERE expires_at <= ?1;", params![now_ms()], |r| r.get(0))?;
+            let exp: i64 = db.conn.query_row("SELECT COUNT(*) FROM leases WHERE expires_at <= ?1;", params![now], |r| r.get(0))?;
+            let bad_lk: i64 = db.conn.query_row("SELECT COUNT(*) FROM leases WHERE lease_kind NOT IN ('work', 'verify');", [], |r| r.get(0))?;
             let ob_p: i64 = db.conn.query_row("SELECT COUNT(*) FROM outbox WHERE status = 'pending';", [], |r| r.get(0))?;
             let ob_d: i64 = db.conn.query_row("SELECT COUNT(*) FROM outbox WHERE status = 'dead_letter';", [], |r| r.get(0))?;
             let cas_b: i64 = db.conn.query_row("SELECT COALESCE(SUM(size_bytes), 0) FROM cas_blobs;", [], |r| r.get(0))?;
-            let ok = qc == "ok" && ob_d == 0;
+            let mut nstmt = db.conn.prepare("SELECT id, computed_state FROM nodes ORDER BY id;")?;
+            let node_rows: Vec<(String, String)> = nstmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut state_mismatches: Vec<serde_json::Value> = Vec::new();
+            for (nid, stored) in node_rows {
+                let expected = db.inspect_node_state(&nid, now)?;
+                if expected != stored {
+                    state_mismatches.push(json!({"node_id": nid, "stored": stored, "expected": expected}));
+                }
+            }
+            let ok = qc == "ok" && ob_d == 0 && bad_lk == 0 && state_mismatches.is_empty();
             if cli.json {
                 println!(
                     "{}",
                     json!({
                         "ok": ok, "frello_dir": fdir.display().to_string(),
                         "quick_check": qc, "journal_mode": jm,
-                        "expired_leases": exp, "outbox_pending": ob_p, "outbox_dlq": ob_d,
+                        "expired_leases": exp, "unknown_lease_kinds": bad_lk,
+                        "state_mismatches": state_mismatches,
+                        "outbox_pending": ob_p, "outbox_dlq": ob_d,
                         "cas_bytes": cas_b
                     })
                 );
             } else {
-                println!("ok={ok} wal={jm} expired_leases={exp} outbox_dlq={ob_d} cas_bytes={cas_b}");
+                println!("ok={ok} wal={jm} expired_leases={exp} unknown_lease_kinds={bad_lk} state_mismatches={} outbox_dlq={ob_d} cas_bytes={cas_b}", state_mismatches.len());
             }
             Ok(if ok { 0 } else { 1 })
         }
@@ -1162,6 +1177,38 @@ mod tests {
         assert!(cap.contains(&format!("SUB:seq={seq}")), "missing submit_seq in capsule: {cap}");
         assert!(cap.contains(&sha), "missing sha256 in capsule: {cap}");
         assert!(cap.contains("all green"), "missing summary in capsule: {cap}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_v112_role_canonicalization_and_positive_state_match() {
+        assert_eq!(leases::canonical_lease_kind("work").unwrap(), "work");
+        assert_eq!(leases::canonical_lease_kind("worker").unwrap(), "work");
+        assert_eq!(leases::canonical_lease_kind("verify").unwrap(), "verify");
+        assert_eq!(leases::canonical_lease_kind("verifier").unwrap(), "verify");
+        assert!(leases::canonical_lease_kind("verifiy").is_err());
+
+        let dir = std::env::temp_dir().join(format!("frello_v112_role_{}", uuid::Uuid::new_v4()));
+        let _ = fs::create_dir_all(&dir);
+        let db = FrelloDB::open(dir.join("state.db")).unwrap();
+        db.init_schema().unwrap();
+        let cas = CASStore::new(dir.join("cas"), dir.clone(), 5 * 1024 * 1024, 50 * 1024 * 1024).unwrap();
+        db.create_node("r1", "task", "race role", "", "", "", "", 50000, "low", "", 1000).unwrap();
+        db.recompute_node("r1", 1000).unwrap();
+        let now = now_ms();
+        assert!(claim_node(&db, "r1", "w1", "bogus", 60, false, 250, now).is_err());
+        let (wf, _) = claim_node(&db, "r1", "w1", "worker", 60, false, 250, now).unwrap();
+        let sha = cas.put_bytes(&db, b"ok").unwrap();
+        let sub_seq = submit_node(&db, "r1", wf, "w1", &[sha], "ok", "artifact", 0, None, Some(&cas)).unwrap();
+        // Self-verify using alias `verifier` MUST be blocked
+        let self_err = claim_node(&db, "r1", "w1", "verifier", 60, false, 250, now + 1).unwrap_err();
+        assert_eq!(self_err.code, "ERR_SELF_VERIFY_FORBIDDEN");
+        // Inject a bogus legacy lease_kind claim event after submit — positive match MUST keep node in verifying!
+        db.append_event("r1", "v1", "verifier", "claim", &json!({"args":{"lease_kind":"typo_kind"}}), now + 2, Some(99), None).unwrap();
+        assert_eq!(db.inspect_node_state("r1", now + 3).unwrap(), "verifying");
+        // Independent verifier using alias `verifier` succeeds and seals
+        let (vf, _) = claim_node(&db, "r1", "v1", "verifier", 60, false, 250, now + 4).unwrap();
+        assert_eq!(verify_node(&db, "r1", "v1", "pass", "ok", Some(sub_seq), Some(vf), "verifier", None).unwrap(), "sealed");
         let _ = fs::remove_dir_all(&dir);
     }
 }

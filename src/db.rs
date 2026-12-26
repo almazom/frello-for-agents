@@ -468,6 +468,20 @@ impl FrelloDB {
         Ok(state)
     }
 
+    /// Read-only independent re-evaluation of a node's state from the append-only event log.
+    pub fn inspect_node_state(&self, node_id: &str, cur_ms: i64) -> Result<String> {
+        let (kind, goal, pred, fail_count): (String, String, String, i64) = self
+            .conn
+            .query_row(
+                "SELECT kind, goal, predicate, fail_count FROM nodes WHERE id = ?1;",
+                params![node_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?
+            .ok_or_else(|| FrelloError::new("ERR_UNKNOWN_NODE", format!("id={node_id}")))?;
+        self.evaluate_state(node_id, &kind, &goal, &pred, fail_count, cur_ms, None)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn evaluate_state(
         &self,
@@ -493,7 +507,7 @@ impl FrelloDB {
         let last_claim: i64 = self.conn.query_row(
             "SELECT COALESCE(MAX(seq), 0) FROM events
              WHERE node_id = ?1 AND ts <= ?2
-               AND (op = 'stale_cascade' OR (op = 'claim' AND COALESCE(json_extract(payload, '$.args.lease_kind'), 'work') != 'verify'));",
+               AND (op = 'stale_cascade' OR (op = 'claim' AND COALESCE(json_extract(payload, '$.args.lease_kind'), 'work') = 'work'));",
             params![nid, cutoff],
             |r| r.get(0),
         )?;

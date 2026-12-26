@@ -31,6 +31,8 @@ Task coordination uses `frello` (local SQLite, no human board).
 4. `frello_sub` with real proof; a DIFFERENT actor verifies via `frello_ver`.
 ```
 
+> **CLI output contract:** On success, `frello` writes output (or JSON) to **stdout** with exit code `0`. On failure, `frello` writes the error envelope (`{"ok":false,"error":{...}}` with `--json`, or `ERR_* | hint:` in text mode) to **stderr** with exit code `1` (runtime/state) or `2` (usage/syntax).
+
 ## Verify the Server Manually
 
 ```bash

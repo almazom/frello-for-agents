@@ -2,6 +2,26 @@
 
 # История изменений — frello
 
+## 1.1.2 (2026-12-26) — защита под конкурентностью (whitelist ролей, положительный матч, проверка `doctor`)
+
+**Канал:** stable · **Тег:** `v1.1.2`
+
+### Простым языком
+Закрыли реальный livelock, пойманный в многопроцессном тесте (6 воркеров + 1 верификатор): `claim --role` теперь валидирует и канонизирует `work|worker` и `verify|verifier`, `evaluate_state` использует строгое положительное совпадение (`= 'work'`), `frello doctor` сам ловит рассинхрон `computed_state` и неизвестные `lease_kind`, а контракт `stdout`/`stderr`/коды возврата явно описан.
+
+### Технически
+- **Роли (`src/leases.rs`):** `canonical_lease_kind()` отклоняет неизвестные значения (`ERR_DSL_SYNTAX`) и приводит `worker -> work`, `verifier -> verify`.
+- **Машина состояний (`src/db.rs`):** `lease_kind != 'verify'` заменён на `COALESCE(json_extract(payload, '$.args.lease_kind'), 'work') = 'work'`.
+- **Doctor (`src/main.rs`):** проверяет `unknown_lease_kinds` и сверяет каждый `nodes.computed_state` с `evaluate_state()` (`state_mismatches`).
+- **Контракт (`docs/{,ru/,zh/}integrations.md`, `--help`):** зафиксирован формат `stdout + rc=0` vs `stderr + rc=1/2`.
+
+### Проверка
+- [x] `cargo test --release` — 24/24 OK
+- [x] Многопроцессный тест (6 воркеров + 1 верификатор на одном WAL DB): все задачи `sealed`, `frello doctor --json` → `ok: true`
+- [x] Интент `i9` (`v112.e1`–`v112.e4`) запечатан в `.frello/state.db`
+
+---
+
 ## 1.1.1 (2026-12-26) — патч целостности проверки (чтение доказательств в MCP, `ver --auto`, приоритет тупиков)
 
 **Канал:** stable · **Тег:** `v1.1.1`

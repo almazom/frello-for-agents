@@ -1,6 +1,6 @@
 [package]
 name = "frello"
-version = "1.1.1"
+version = "1.1.2"
 edition = "2021"
 description = "Post-human, token-economical issue tracker for AI agents (SQLite WAL + FTS5 + CAS)"
 license = "MIT"

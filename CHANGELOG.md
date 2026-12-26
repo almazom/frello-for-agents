@@ -2,6 +2,26 @@
 
 # Changelog — frello
 
+## 1.1.2 (2026-12-26) — concurrency hardening (role whitelist, positive state match, `doctor` drift check)
+
+**Channel:** stable · **Tag:** `v1.1.2`
+
+### Plain language
+Fixed the real multi-process livelock caught under concurrent 6-worker + 1-verifier testing: `claim --role` now validates and canonicalizes `work|worker` and `verify|verifier`, `evaluate_state` uses a strict positive match (`= 'work'`), `frello doctor` independently detects state drift and unknown `lease_kind` rows, and CI now runs a real multi-process concurrency test.
+
+### Technical
+- **Role validation (`src/leases.rs`):** added `canonical_lease_kind()` rejecting unknown roles with `ERR_DSL_SYNTAX` and mapping `worker -> work`, `verifier -> verify`.
+- **State machine (`src/db.rs`):** replaced negative `lease_kind != 'verify'` with positive `COALESCE(json_extract(payload, '$.args.lease_kind'), 'work') = 'work'`.
+- **Doctor (`src/main.rs`):** checks `unknown_lease_kinds` and compares every `nodes.computed_state` against `evaluate_state()` (`state_mismatches`).
+- **Contract docs (`docs/{,ru/,zh/}integrations.md`, `frello --help`):** explicitly documented `stdout + rc=0` (ok) vs `stderr + rc=1/2` (error envelope).
+
+### Verification
+- [x] `cargo test --release` — 24/24 OK (incl. `test_v112_role_canonicalization_and_positive_state_match`)
+- [x] Real multi-process concurrency harness (6 workers + 1 verifier over shared WAL DB): all tasks sealed, `frello doctor --json` → `ok: true`
+- [x] Intent `i9` (`v112.e1`–`v112.e4`) sealed inside `.frello/state.db`
+
+---
+
 ## 1.1.1 (2026-12-26) — verification integrity patch (MCP proof read, `ver --auto`, dead-path priority)
 
 **Channel:** stable · **Tag:** `v1.1.1`

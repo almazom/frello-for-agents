@@ -116,6 +116,17 @@ pub fn next_tasks(
     Ok(filtered.into_iter().skip(cursor).take(clamped).collect())
 }
 
+pub fn canonical_lease_kind(raw: &str) -> Result<&'static str> {
+    match raw.trim() {
+        "work" | "worker" => Ok("work"),
+        "verify" | "verifier" => Ok("verify"),
+        other => Err(FrelloError::new(
+            "ERR_DSL_SYNTAX",
+            format!("invalid lease role={other:?}; expected work|worker|verify|verifier"),
+        )),
+    }
+}
+
 pub fn claim_node(
     db: &FrelloDB,
     node_id: &str,
@@ -126,6 +137,7 @@ pub fn claim_node(
     max_capsule_tokens: usize,
     cur_ms: i64,
 ) -> Result<(i64, String)> {
+    let lease_kind = canonical_lease_kind(lease_kind)?;
     if ttl_sec <= 0 {
         return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("ttl must be > 0, got {ttl_sec}")));
     }
