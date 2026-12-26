@@ -171,7 +171,7 @@ fn tools(ro: bool, may_decide: bool) -> Vec<V> {
     out
 }
 fn permitted(user: &Identity) -> Vec<V> {
-    let mut list = tools(user.read_only, user.may_decide);
+    let mut list = tools(user.read_only && !user.review_only, user.may_decide);
     if user.review_only {
         list.retain(|t| t["name"] == "cassette_verify");
     }
@@ -336,7 +336,7 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
     let mut id = a["id"].as_str().unwrap_or("").to_owned();
     let tx = client.transaction().await.map_err(|_| DB)?;
     if name != "cassette_get" {
-        if u.read_only {
+        if (u.read_only && !u.review_only) || (u.review_only && name != "cassette_verify") {
             return Err("Forbidden");
         }
         let key: String = if name == "cassette_create" {
