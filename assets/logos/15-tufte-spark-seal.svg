@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 96" width="340" height="96" role="img" aria-label="frello">
+  <rect width="340" height="96" fill="#F5EFE3"/>
+  <path d="M 22 28 L 48 48 L 22 68" fill="none" stroke="#181816" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="18" y1="48" x2="52" y2="48" stroke="#181816" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="60" cy="48" r="5.5" fill="#9E1B32"/>
+  <text x="86" y="62" fill="#181816" font-family="'EB Garamond', Georgia, 'Times New Roman', serif" font-size="48" font-weight="400" letter-spacing="1.0">frello</text>
+</svg>

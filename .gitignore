@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.DS_Store
+.frello/state.db*
+.frello/cas/
+.frello/hooks.jsonl*
+.frello/alerts.txt

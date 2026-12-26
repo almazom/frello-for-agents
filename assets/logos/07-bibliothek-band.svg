@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 220" width="600" height="220" role="img" aria-label="frello">
+  <defs>
+    <mask id="bibliothek-cut-07">
+      <rect width="600" height="220" fill="#ffffff"/>
+      <rect x="148" y="106" width="38" height="2.5" fill="#000000"/>
+    </mask>
+  </defs>
+  <rect width="600" height="220" fill="#FFFFFF"/>
+  <rect x="48" y="0" width="168" height="36" fill="#C83E2B"/>
+  <g mask="url(#bibliothek-cut-07)">
+    <text x="48" y="138" fill="#141413" font-family="Baskerville, Georgia, serif" font-size="66" font-weight="400" letter-spacing="1.5">frello</text>
+  </g>
+  <text x="50" y="172" fill="#141413" fill-opacity="0.65" font-family="Baskerville, Georgia, serif" font-size="10.5" letter-spacing="3.2">BIBLIOTHEK &#183; SERIES VII</text>
+</svg>

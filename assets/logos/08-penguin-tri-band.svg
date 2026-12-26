@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 240" width="600" height="240" role="img" aria-label="frello">
+  <rect width="600" height="240" fill="#F7F3EA"/>
+  <rect x="0" y="0" width="600" height="52" fill="#FF6900"/>
+  <rect x="0" y="188" width="600" height="52" fill="#FF6900"/>
+  <line x1="0" y1="52" x2="600" y2="52" stroke="#111111" stroke-width="1.5"/>
+  <line x1="0" y1="188" x2="600" y2="188" stroke="#111111" stroke-width="1.5"/>
+  <text x="300" y="31" text-anchor="middle" fill="#111111" font-family="Futura, Jost, 'Helvetica Neue', sans-serif" font-size="11" font-weight="600" letter-spacing="4">IMPRINT &#183; NO. 08</text>
+  <text x="296" y="140" text-anchor="middle" fill="#111111" font-family="Futura, Jost, 'Helvetica Neue', sans-serif" font-size="60" font-weight="600" letter-spacing="3">frello</text>
+  <circle cx="386" cy="123" r="2.6" fill="#FF6900"/>
+  <rect x="266" y="199" width="68" height="30" rx="15" fill="#111111"/>
+  <path d="M 294 221 L 294 210 C 294 206 297 205 301 205 M 289 212 L 300 212 M 305 221 L 305 212 C 305 209 308 208 311 209" fill="none" stroke="#F7F3EA" stroke-width="2" stroke-linecap="square"/>
+</svg>

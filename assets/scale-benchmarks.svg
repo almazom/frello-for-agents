@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 420" width="840" height="420" role="img" aria-label="Fitzcarraldo-style benchmark chart comparing Human Trackers vs frello">
+  <!-- Archival paper background, zero rounded corners, pure editorial frame -->
+  <rect x="0" y="0" width="840" height="420" fill="#f9f8f4"/>
+  <rect x="12" y="12" width="816" height="396" fill="none" stroke="#141413" stroke-width="1"/>
+
+  <!-- Editorial Header -->
+  <text x="40" y="54" fill="#141413" font-family="Georgia, 'Times New Roman', Baskerville, serif" font-size="24" font-weight="400" letter-spacing="0.4">Token &amp; Latency Comparison</text>
+  <text x="40" y="76" fill="#5a5852" font-family="Georgia, 'Times New Roman', serif" font-size="13" font-style="italic">Measured across three controlled workloads &#183; benchmarks/ab_trello_vs_frello.py &amp; suite.py</text>
+
+  <!-- Minimalist Legend (top right) -->
+  <rect x="570" y="42" width="12" height="12" fill="#b8b5ac"/>
+  <text x="590" y="53" fill="#5a5852" font-family="Georgia, serif" font-size="12">Human Tracker</text>
+  <rect x="698" y="42" width="12" height="12" fill="#0d5cab"/>
+  <text x="718" y="53" fill="#141413" font-family="Georgia, serif" font-size="12" font-weight="700">frello</text>
+
+  <line x1="40" y1="94" x2="800" y2="94" stroke="#141413" stroke-width="0.8"/>
+
+  <!-- 1. Live 3-Task Pilot (Tokens) -->
+  <text x="40" y="124" fill="#141413" font-family="Georgia, serif" font-size="14">I. Live 3-Task Strict-DoD Pilot (Trello CLI vs frello CLI)</text>
+  <text x="800" y="124" text-anchor="end" fill="#0d5cab" font-family="Georgia, serif" font-size="13" font-style="italic">12.8&#215; fewer tokens &#183; 20.5&#215; faster</text>
+
+  <rect x="40" y="138" width="480" height="16" fill="#b8b5ac"/>
+  <text x="532" y="151" fill="#5a5852" font-family="'Courier New', monospace" font-size="12">11,470 tokens (11.1 s)</text>
+
+  <rect x="40" y="162" width="38" height="16" fill="#0d5cab"/>
+  <text x="90" y="175" fill="#141413" font-family="'Courier New', monospace" font-size="12" font-weight="700">898 tokens (0.54 s)</text>
+
+  <line x1="40" y1="198" x2="800" y2="198" stroke="#141413" stroke-width="0.4" stroke-opacity="0.35"/>
+
+  <!-- 2. Multi-Epic 25-Task Graph -->
+  <text x="40" y="228" fill="#141413" font-family="Georgia, serif" font-size="14">II. Multi-Epic 25-Task Graph (5 Epics: Poll, Claim, Submit, Verify)</text>
+  <text x="800" y="228" text-anchor="end" fill="#0d5cab" font-family="Georgia, serif" font-size="13" font-style="italic">11.9&#215; fewer tokens</text>
+
+  <rect x="40" y="242" width="560" height="16" fill="#b8b5ac"/>
+  <text x="612" y="255" fill="#5a5852" font-family="'Courier New', monospace" font-size="12">22,309 tokens</text>
+
+  <rect x="40" y="266" width="47" height="16" fill="#0d5cab"/>
+  <text x="99" y="279" fill="#141413" font-family="'Courier New', monospace" font-size="12" font-weight="700">1,870 tokens (7.3 ms)</text>
+
+  <line x1="40" y1="302" x2="800" y2="302" stroke="#141413" stroke-width="0.4" stroke-opacity="0.35"/>
+
+  <!-- 3. Single-Task Context Read -->
+  <text x="40" y="332" fill="#141413" font-family="Georgia, serif" font-size="14">III. Single-Task Context Read (with Deps, Parent &amp; 2 Dead Paths)</text>
+  <text x="800" y="332" text-anchor="end" fill="#0d5cab" font-family="Georgia, serif" font-size="13" font-style="italic">1.47&#215; smaller</text>
+
+  <rect x="40" y="346" width="220" height="16" fill="#b8b5ac"/>
+  <text x="272" y="359" fill="#5a5852" font-family="'Courier New', monospace" font-size="12">209 tokens (JSON)</text>
+
+  <rect x="40" y="370" width="149" height="16" fill="#0d5cab"/>
+  <text x="201" y="383" fill="#141413" font-family="'Courier New', monospace" font-size="12" font-weight="700">142 tokens (CAPSULE v1)</text>
+</svg>
