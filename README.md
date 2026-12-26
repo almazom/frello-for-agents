@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almazom/frello/releases/tag/v0.1.3"><img src="https://img.shields.io/badge/v0.1.3-0d5cab?style=flat-square" alt="v0.1.3" /></a>
-  <img src="https://img.shields.io/badge/python-3.11%2B-141413?style=flat-square" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/deps-0-0d5cab?style=flat-square" alt="Zero deps" />
+  <a href="https://github.com/almazom/frello/releases/tag/v1.0.0-alpha.2"><img src="https://img.shields.io/badge/v1.0.0--alpha.2-0d5cab?style=flat-square" alt="v1.0.0-alpha.2" /></a>
+  <img src="https://img.shields.io/badge/rust-1.6%20MB-141413?style=flat-square" alt="Rust 1.6 MB" />
+  <img src="https://img.shields.io/badge/start-2.6%20ms-0d5cab?style=flat-square" alt="2.6 ms cold start" />
   <img src="https://img.shields.io/badge/MIT-141413?style=flat-square" alt="MIT" />
 </p>
 
@@ -24,6 +24,14 @@
 Trello, Jira, and GitHub Issues were built for human eyes.
 
 When AI agents use them, they waste most of their context reading board noise, forget what already failed, and close tasks without proof.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-story-dark.jpg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-story-light.jpg" />
+    <img src="assets/cyclops-story-light.jpg" alt="One proof tile instead of a towering board" width="760" />
+  </picture>
+</p>
 
 ---
 
@@ -94,4 +102,13 @@ frello status
 - [Architecture & SQLite](docs/architecture.md)
 - [Capsule DSL & JSONL IR](docs/capsule-dsl.md)
 - [Strict DoD Template](docs/dod-template.md)
+- [Animation Storyboard](docs/animation-storyboard.md)
 - [Versioning](VERSIONING.md) &middot; [Changelog](CHANGELOG.md) &middot; [Contributing](CONTRIBUTING.md) &middot; [MIT License](LICENSE)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-colophon-dark.jpg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-colophon-light.jpg" />
+    <img src="assets/cyclops-colophon-dark.jpg" alt="Sealed" width="420" />
+  </picture>
+</p>
