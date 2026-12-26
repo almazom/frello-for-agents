@@ -1,0 +1,87 @@
+"""Fixed offline test commands for explicitly attached repository files."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+PYTHON = """import os,sys,unittest
+sys.path.insert(0,os.getcwd())
+suite=unittest.TestSuite()
+for file in sys.argv[1:]:
+    root=os.path.dirname(os.path.abspath(file))
+    sys.path.insert(0,root)
+    suite.addTests(unittest.TestLoader().discover(root,pattern=os.path.basename(file)))
+result=unittest.TextTestRunner(verbosity=2).run(suite)
+sys.exit(0 if result.wasSuccessful() and result.testsRun>len(result.skipped) else 1)
+"""
+RUBY = """require 'minitest/autorun'; ARGV.shift(ARGV.length).each { |p| require File.expand_path(p) }"""
+def command(profile,files):
+    if profile=='python':
+        selected=[p for p in files if re.search(r'(^|/)test[^/]*\.py$',p)]
+        cmd=['/usr/bin/python3','-IB','-c',PYTHON]
+    elif profile=='node':
+        selected=[p for p in files if re.search(r'\.(test|spec)\.(js|cjs|mjs|ts|cts|mts)$',p)]
+        cmd=['/usr/local/bin/node','--max-old-space-size=80','--test','--test-isolation=none','--test-reporter=tap']
+    elif profile=='ruby':
+        selected=[p for p in files if re.search(r'(^|/)test_[^/]*\.rb$|_test\.rb$',p)]
+        cmd=['/usr/bin/ruby','-I.','-Ilib','-Itest','-e',RUBY,'--']
+    else:
+        raise ValueError('unknown test profile')
+    if not selected:
+        raise ValueError('no tests selected')
+    return cmd+['./'+p for p in sorted(selected)],selected
+
+def trial(profile,files):
+    cmd,_=command(profile,files)
+    with tempfile.TemporaryDirectory() as work,tempfile.TemporaryFile() as logs:
+        for name,source in files.items():
+            dest=Path(work)/name
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_text(source)
+        try:
+            result=subprocess.run([sys.executable,'-IB','/opt/sandbox.py',*cmd],
+                cwd=work,env={'HOME':work,'TMPDIR':work,'LC_ALL':'C.UTF-8','MT_CPU':'1'},
+                timeout=9,stdin=subprocess.DEVNULL,stdout=logs,stderr=logs)
+        except subprocess.TimeoutExpired:
+            return False,'test timeout'
+        logs.seek(0)
+        log=logs.read(524288).decode(errors='replace')[-4700:].replace(work,'<work>').replace('\0','')
+        pattern={'python':r'Ran [1-9]\d* tests? in','node':r'# pass [1-9]\d*','ruby':r'[1-9]\d* runs?, [1-9]\d* assertions?'}[profile]
+        return result.returncode==0 and bool(re.search(pattern,log)),log
+
+def verify(profile,source,files):
+    _,tests=command(profile,source)
+    original=dict(files)
+    for name in tests:
+        original[name]=source[name]
+    ok,first=trial(profile,original)
+    passed,last=trial(profile,files) if original!=files else (ok,first)
+    return dict(ok=ok and passed,output=last,original=first,profile=profile,tests=tests)
+
+def smoke():
+    fixtures={'python':('tests/test_math.py',"""import unittest,os,socket
+class Checks(unittest.TestCase):
+ def test_policy(self):
+  with self.assertRaises(PermissionError): socket.socket()
+  with self.assertRaises(PermissionError): os.fork()
+  with self.assertRaises(PermissionError): open('/etc/passwd')
+  with self.assertRaises(PermissionError): open('/tmp/unscoped','w')
+  self.assertEqual(4,2+2)
+"""),'node':('sum.test.ts',"""import {test} from 'node:test';
+import assert from 'node:assert/strict';
+test('sum',()=>{const a: number = 2;assert.equal(a+a,4)});
+"""),'ruby':('test/sum_test.rb',"""class SumTest < Minitest::Test
+ def test_sum
+  assert_equal 4, 2+2
+ end
+end
+""")}
+    for profile,(name,code) in fixtures.items():
+        ok,log=trial(profile,{name:code})
+        if not ok:
+            raise RuntimeError(profile+': '+log)
+        failed,_=trial(profile,{name:code.replace('4','5')})
+        if failed:
+            raise RuntimeError(profile+' accepted failing test')
+        print(profile,'positive and negative tests passed')

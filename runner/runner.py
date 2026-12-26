@@ -3,6 +3,7 @@ import difflib
 import sys
 sys.path.insert(0,"/opt")
 import fleet
+import profiles
 import json
 import os
 from pathlib import Path
@@ -57,6 +58,13 @@ def run(req):
     if not diff or len(diff.encode())>16000:
         raise ValueError('Expected a non-empty patch up to 16 KB')
     if scoped:
+        if req.get('profile'):
+            context=req.get('context',{})
+            if (not isinstance(context,dict) or len(context)>32 or set(context)&set(source)
+                or not all(fleet.safe(p) and isinstance(t,str) for p,t in context.items())):
+                raise ValueError('bad test context')
+            checks=profiles.verify(req['profile'],{**source,**context},{**files,**context})
+            return dict(**checks,patch=diff,base=req['base'])
         ok,output=fleet.validate(files)
         return dict(ok=ok,output=output,patch=diff,base=req['base'])
     # First run unmodified tests against changed production code.
@@ -80,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
     def do_POST(self):
         size=int(self.headers.get('Content-Length','0'))
-        if self.path!='/test' or not 0<size<=200000:
+        if self.path!='/test' or not 0<size<=650000:
             return self.send_error(400)
         try:
             self.send(run(json.loads(self.rfile.read(size))))
@@ -91,6 +99,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     if sys.argv[1:]==['--self-test']:
+        profiles.smoke()
         fleet.check()
         assert run(dict(base=BASE,sources={'a.md':'one\n'},paths=['a.md'],edits=[dict(file='a.md',before='one',after='two')]))['ok']
         ok,log=trial(SOURCE)
