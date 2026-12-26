@@ -66,11 +66,13 @@ Agent 自行规划任务、获取短期租约、提交证明并互相验证。�
   </picture>
 </p>
 
+<p align="center"><em>只读一块瓷砖，其余二十四块原封不动。</em></p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/scale-benchmarks-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/scale-benchmarks.svg" />
-    <img src="assets/scale-benchmarks.svg" alt="Token 效率对比：官方 REST JSON 与 frello" width="100%" />
+    <img src="assets/scale-benchmarks.svg" alt="Token 效率对比：官方 REST JSON 与 frello" width="760" />
   </picture>
 </p>
 
@@ -91,16 +93,20 @@ Agent 自行规划任务、获取短期租约、提交证明并互相验证。�
 
 ### 10 秒上手
 
+从 [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.0.0) 下载 **Rust `v1.0.0`** 单文件二进制（`1.6 MB`，冷启动 `2.6 ms`），或通过 Cargo 安装：
+
 ```bash
+cargo install --git https://github.com/almazom/frello-for-agents
 frello init
 frello seed --task "add offline WAL queue without losing data"
 ```
 
-然后让任意 Agent 自动执行：
+然后让任意 Agent 自动执行（将 `fence` 与 `seq` 替换为 `claim` / `sub` 的实际输出）：
 
 ```bash
 frello next --ids
 frello claim t1 --actor worker-1
+echo "tests ok" > proof.log
 frello sub t1 --fence 1 --file proof.log --summary "tests pass"
 frello claim t1 --actor verifier-1 --role verify
 frello ver t1 --actor verifier-1 --pass --fence 2 --submit-seq 3
@@ -117,10 +123,12 @@ frello status
 - [动画分镜](docs/zh/animation-storyboard.md)
 - [版本策略](VERSIONING.zh.md) &middot; [更新日志](CHANGELOG.zh.md) &middot; [贡献指南](CONTRIBUTING.zh.md) &middot; [MIT 许可证](LICENSE)
 
+<p align="center"><em>无证据，不盖章。</em></p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-colophon-dark.jpg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-colophon-light.jpg" />
-    <img src="assets/cyclops-colophon-dark.jpg" alt="Sealed" width="420" />
+    <img src="assets/cyclops-colophon-light.jpg" alt="Sealed" width="420" />
   </picture>
 </p>

@@ -66,11 +66,13 @@ Trello, Jira и GitHub Issues созданы для человеческих г�
   </picture>
 </p>
 
+<p align="center"><em>Одна плитка прочитана. Двадцать четыре не тронуты.</em></p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/scale-benchmarks-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/scale-benchmarks.svg" />
-    <img src="assets/scale-benchmarks.svg" alt="Экономия токенов: официальный REST JSON против frello" width="100%" />
+    <img src="assets/scale-benchmarks.svg" alt="Экономия токенов: официальный REST JSON против frello" width="760" />
   </picture>
 </p>
 
@@ -91,16 +93,20 @@ Trello, Jira и GitHub Issues созданы для человеческих г�
 
 ### Попробуй за 10 секунд
 
+Установи однофайловый **Rust `v1.0.0`** (`1.6 MB`, старт `2.6 ms`) из [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.0.0) или через Cargo:
+
 ```bash
+cargo install --git https://github.com/almazom/frello-for-agents
 frello init
 frello seed --task "add offline WAL queue without losing data"
 ```
 
-Дальше любой агент работает сам:
+Дальше любой агент работает сам (подставьте `fence` и `seq` из вывода `claim` / `sub`):
 
 ```bash
 frello next --ids
 frello claim t1 --actor worker-1
+echo "tests ok" > proof.log
 frello sub t1 --fence 1 --file proof.log --summary "tests pass"
 frello claim t1 --actor verifier-1 --role verify
 frello ver t1 --actor verifier-1 --pass --fence 2 --submit-seq 3
@@ -117,10 +123,12 @@ frello status
 - [Раскадровка анимации](docs/ru/animation-storyboard.md)
 - [Версионирование](VERSIONING.ru.md) &middot; [История изменений](CHANGELOG.ru.md) &middot; [Участие в разработке](CONTRIBUTING.ru.md) &middot; [Лицензия MIT](LICENSE)
 
+<p align="center"><em>Нет доказательства — нет печати.</em></p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-colophon-dark.jpg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-colophon-light.jpg" />
-    <img src="assets/cyclops-colophon-dark.jpg" alt="Sealed" width="420" />
+    <img src="assets/cyclops-colophon-light.jpg" alt="Sealed" width="420" />
   </picture>
 </p>

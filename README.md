@@ -66,11 +66,13 @@ Reproducible benchmarks against official Trello REST JSON payloads (`python3 ben
   </picture>
 </p>
 
+<p align="center"><em>One tile read. Twenty-four left untouched.</em></p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/scale-benchmarks-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/scale-benchmarks.svg" />
-    <img src="assets/scale-benchmarks.svg" alt="Token Efficiency: Official REST JSON vs frello" width="100%" />
+    <img src="assets/scale-benchmarks.svg" alt="Token Efficiency: Official REST JSON vs frello" width="760" />
   </picture>
 </p>
 
@@ -91,22 +93,27 @@ Reproducible benchmarks against official Trello REST JSON payloads (`python3 ben
 
 ### Try it in 10 seconds
 
+Install the **Rust `v1.0.0`** single binary (`1.6 MB`, `2.6 ms` start) from [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.0.0) or build with Cargo:
+
 ```bash
-uv tool install git+https://github.com/almazom/frello-for-agents
+cargo install --git https://github.com/almazom/frello-for-agents
 frello init
 frello seed --task "add offline WAL queue without losing data"
 ```
 
-Then let any agent run:
+Then let any agent run (pass the `fence` and `seq` printed by `claim` / `sub`):
 
 ```bash
 frello next --ids
 frello claim t1 --actor worker-1
+echo "tests ok" > proof.log
 frello sub t1 --fence 1 --file proof.log --summary "tests pass"
 frello claim t1 --actor verifier-1 --role verify
 frello ver t1 --actor verifier-1 --pass --fence 2 --submit-seq 3
 frello status
 ```
+
+*(Legacy Python 3.11+ reference `0.1.3`: `uv tool install git+https://github.com/almazom/frello-for-agents`)*
 
 ---
 
@@ -118,10 +125,12 @@ frello status
 - [Animation Storyboard](docs/animation-storyboard.md)
 - [Versioning](VERSIONING.md) &middot; [Changelog](CHANGELOG.md) &middot; [Contributing](CONTRIBUTING.md) &middot; [MIT License](LICENSE)
 
+<p align="center"><em>No proof, no seal.</em></p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-colophon-dark.jpg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-colophon-light.jpg" />
-    <img src="assets/cyclops-colophon-dark.jpg" alt="Sealed" width="420" />
+    <img src="assets/cyclops-colophon-light.jpg" alt="Sealed" width="420" />
   </picture>
 </p>

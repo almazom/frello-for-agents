@@ -24,10 +24,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/almazom/frello"
-Repository = "https://github.com/almazom/frello"
-Issues = "https://github.com/almazom/frello/issues"
-Changelog = "https://github.com/almazom/frello/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/almazom/frello-for-agents"
+Repository = "https://github.com/almazom/frello-for-agents"
+Issues = "https://github.com/almazom/frello-for-agents/issues"
+Changelog = "https://github.com/almazom/frello-for-agents/blob/main/CHANGELOG.md"
 
 [project.scripts]
 frello = "frello.cli:main"
