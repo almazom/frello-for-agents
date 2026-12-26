@@ -4,7 +4,7 @@ version = "1.0.0-alpha.3"
 edition = "2021"
 description = "Post-human, token-economical issue tracker for AI agents (SQLite WAL + FTS5 + CAS)"
 license = "MIT"
-repository = "https://github.com/almazom/frello"
+repository = "https://github.com/almazom/frello-for-agents"
 
 [[bin]]
 name = "frello"

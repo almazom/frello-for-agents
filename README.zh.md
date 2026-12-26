@@ -6,7 +6,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/frello-logo-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/frello-logo-light.svg" />
-    <img src="assets/frello-logo-light.svg" alt="frello" width="260" />
+    <img src="assets/frello-logo-light.svg" alt="frello for agents" width="380" />
   </picture>
 </p>
 
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almazom/frello/releases/tag/v1.0.0-alpha.3"><img src="https://img.shields.io/badge/v1.0.0--alpha.3-0d5cab?style=flat-square" alt="v1.0.0-alpha.3" /></a>
+  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.0.0-alpha.3"><img src="https://img.shields.io/badge/v1.0.0--alpha.3-0d5cab?style=flat-square" alt="v1.0.0-alpha.3" /></a>
   <img src="https://img.shields.io/badge/rust-1.6%20MB-141413?style=flat-square" alt="Rust 1.6 MB" />
   <img src="https://img.shields.io/badge/start-2.6%20ms-0d5cab?style=flat-square" alt="2.6 ms cold start" />
   <img src="https://img.shields.io/badge/MIT-141413?style=flat-square" alt="MIT" />

@@ -13,8 +13,8 @@
 ## 本地开发环境
 
 ```bash
-git clone https://github.com/almazom/frello
-cd frello
+git clone https://github.com/almazom/frello-for-agents
+cd frello-for-agents
 cargo test --release
 python3 -m unittest discover -s tests -v
 python3 benchmarks/suite.py
