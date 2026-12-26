@@ -45,9 +45,9 @@ async fn main() {
         );
     }
     let mut cfg = tokio_postgres::Config::new();
-    cfg.host(&env("PGHOST"))
-        .user(&env("PGUSER"))
-        .dbname(&env("PGDATABASE"))
+    cfg.host(env("PGHOST"))
+        .user(env("PGUSER"))
+        .dbname(env("PGDATABASE"))
         .password(env("PGPASSWORD"))
         .ssl_mode(SslMode::Require)
         .connect_timeout(std::time::Duration::from_secs(5));
@@ -173,10 +173,10 @@ async fn rpc(State(app): State<App>, headers: HeaderMap, Json(req): Json<V>) -> 
     let p = &req["params"];
     let result = match req["method"].as_str().unwrap() {
         "initialize" => {
-            let v = match p["protocolVersion"].as_str() {
-                Some(s @ ("2025-03-26" | "2025-06-18" | "2025-11-25")) => s,
-                _ => "2025-11-25",
-            };
+            let v = p["protocolVersion"]
+                .as_str()
+                .filter(|v| matches!(*v, "2025-03-26" | "2025-06-18" | "2025-11-25"))
+                .unwrap_or("2025-11-25");
             json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"frello-server","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
