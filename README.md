@@ -117,6 +117,12 @@ frello status
 
 ---
 
+### Optional shared PostgreSQL server
+
+For agents on different machines, the separately built [cassette server](server/README.md)
+offers project-scoped MCP tools over HTTP with leases, evidence and independent
+review. It uses its own database and tool names. The local CLI still uses SQLite.
+
 ### Plugins
 
 The core stays a tiny single binary. Harness integrations live as standalone plugins under [`plugins/`](plugins/README.md).
