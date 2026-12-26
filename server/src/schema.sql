@@ -47,3 +47,5 @@ CROSS JOIN LATERAL (
 ALTER TABLE cassettes ADD COLUMN IF NOT EXISTS review_after timestamptz;
 CREATE INDEX IF NOT EXISTS pending_reviews ON cassettes(updated_at)
  WHERE card @> '{"state":"submitted","auto_review":true}';
+CREATE INDEX IF NOT EXISTS pending_rework ON cassettes(updated_at)
+ WHERE card @> '{"state":"open","rework_pending":true}';

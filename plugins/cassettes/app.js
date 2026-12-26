@@ -36,7 +36,9 @@ function extras(c,h,old){
  const checks=(c.checklist||[]).map(x=>(c.completed?.includes(x)?'✓ ':'□ ')+esc(x));
  const cost=[c.points&&c.points+' балл.',c.tokens_used&&'Использовано '+c.tokens_used+' ток.',c.budget_tok&&'Бюджет '+c.budget_tok+' ток.',c.fail_count&&'Возвратов '+c.fail_count].filter(Boolean).map(esc).join(' · ');
  const reviews=h.filter(x=>x.action==='cassette_verify').map(x=>'<b>'+esc(x.actor)+' · '+fmt(x.at)+' · '+(x.arguments.pass?'Принято':'Возврат')+'</b>\n'+esc(x.arguments.verdict));
- return fold('check','Проверки · '+reviews.length,reviews.join('\n\n'))+fold('info','Было → стало',fields(c,{before:'Было',after:'Стало'}))+
+ const work=h.filter(x=>x.actor==='frello-rework').map(x=>'<b>frello-rework · '+fmt(x.at)+' · '+(x.action==='cassette_submit'?'Сдано повторно':'Нужен исходный исполнитель')+'</b>\n'+esc(x.arguments.evidence||x.arguments.text||''));
+ if(c.rework_pending) work.push('В очереди серверного исполнителя frello-rework');
+ return fold('list','Автодоработка',work.join('\n\n'))+fold('check','Проверки · '+reviews.length,reviews.join('\n\n'))+fold('info','Было → стало',fields(c,{before:'Было',after:'Стало'}))+
  fold('check','Как проверить',fields(c,{operator_checks:'Действия',acceptance:'Критерии'}))+
  fold('list','Готовность · '+checks.filter(x=>x.startsWith('✓')).length+' / '+checks.length,checks.join('\n'))+
  (old?'':relations(c))+fold('chat','Обсуждение · '+notes.length,notes.join('\n\n'))+
@@ -47,7 +49,7 @@ function machine(c){
  [c.priority&&'Приоритет '+c.priority,c.risk&&'Риск '+c.risk,...(c.dead_paths||[]).map(x=>'Тупик · '+x.approach+' → '+x.reason)].filter(Boolean).map(x=>'\n'+esc(x)).join('');
 }
 
-const badge=c=>'<span class="badge '+(c.pending?'gold':c.state==='verified'?'green':'small')+'">'+esc(states[state(c)])+'</span>';
+const badge=c=>'<span class="badge '+(c.pending?'gold':c.state==='verified'?'green':'small')+'">'+(c.rework_pending?'На автодоработке':esc(states[state(c)]))+'</span>';
 const options=(values,current)=>values.map(([k,v])=>'<option value="'+esc(k)+'" '+(k===current?'selected':'')+'>'+esc(v)+'</option>').join('');
 const short=c=>esc(c.code||'CAS-'+c.id.slice(0,8).toUpperCase())+' · '+esc(catalog[c.project]||c.project);
 let catalog={},creating=false,cards=[],scope='',tab='',actor='',q='',current=null,seq=0,pos=0,choice=0,busy=false,answer='',reply=false;

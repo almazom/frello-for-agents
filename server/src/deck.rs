@@ -178,6 +178,7 @@ pub fn reset(card: &mut V) {
     }
     card["retry_requested"] = json!(false);
     card["auto_review"] = json!(false);
+    card["rework_pending"] = json!(false);
     card["state"] = json!("open");
     card["completed"] = json!([]);
 }

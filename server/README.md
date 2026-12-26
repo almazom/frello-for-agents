@@ -99,3 +99,19 @@ output lets the lease expire without counting as a failed review.
 The model has no checkout, filesystem, network tools or chat history. Include
 actual outputs, relevant excerpts or test summaries rather than local paths.
 Desktop clients deliver persisted retry requests when their T3 host is online.
+
+## Server-side correction
+
+Set REWORK_MODEL alongside REVIEW_URL and REVIEW_MODEL. For new automatic
+returns the frello-rework worker leases an open ready card, checks the latest
+submission digest and uses the same restricted payload as the verifier.
+It can redo calculations, analysis and text entirely contained in a card.
+It cannot run commands, read a repository, impersonate a T3 session or
+act on external systems. High risk and missing inputs trigger a note and
+the existing desktop handoff. No command from a card is executed.
+
+A correction is published directly as a single cassette_submit event under
+the project lock with a revision check. The original submit remains in history.
+Manual claims and edits supersede pending corrections. Only the independent
+reviewer can accept a correction. The third rejection still escalates.
+Unset REWORK_MODEL to pause pending jobs and route new returns to clients.

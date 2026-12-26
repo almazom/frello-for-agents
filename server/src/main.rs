@@ -1,5 +1,6 @@
 mod deck;
 mod review;
+mod rework;
 use axum::{
     extract::{DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode},
@@ -47,6 +48,7 @@ async fn main() {
         assert!(
             u.token.len() >= 32
                 && !u.actor.is_empty()
+                && !matches!(u.actor.as_str(), "frello-review" | "frello-rework")
                 && users[..i]
                     .iter()
                     .all(|other| other.token != u.token && other.actor != u.actor)
@@ -335,6 +337,7 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
         }
         return Ok(json!({"items":items,"next":next}));
     }
+    let internal = u.token.is_empty() && u.actor == "frello-rework";
     let mut id = a["id"].as_str().unwrap_or("").to_owned();
     let tx = client.transaction().await.map_err(|_| DB)?;
     if name != "cassette_get" {
@@ -396,6 +399,13 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
             }
             match name {
                 "cassette_note" => {
+                    if internal {
+                        if card["state"] != "open" || card["rework_pending"] != true {
+                            return Err("Rework cancelled");
+                        }
+                        card["rework_pending"] = json!(false);
+                        card["retry_requested"] = json!(true);
+                    }
                     if a.get("approach").is_some() && a.get("reason").is_none() {
                         return Err("Explain the dead end");
                     }
@@ -451,12 +461,22 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                     if card["state"] == "open"
                         || (card["state"] == "claimed" && (!active || owner)) =>
                 {
+                    card["rework_pending"] = json!(false);
                     card["retry_requested"] = json!(false);
                     card["actor"] = json!(u.actor);
                     card["state"] = json!("claimed");
                     lease = "start";
                 }
-                "cassette_submit" if card["state"] == "claimed" && active && owner => {
+                "cassette_submit"
+                    if (card["state"] == "claimed" && active && owner)
+                        || (internal
+                            && card["state"] == "open"
+                            && card["rework_pending"] == true) =>
+                {
+                    if internal {
+                        card["actor"] = json!(u.actor);
+                        card["rework_pending"] = json!(false);
+                    }
                     deck::progress(&mut card, a, true)?;
                     card["evidence"] = a["evidence"].clone();
                     card["sha256"] = json!(format!(
@@ -481,6 +501,16 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                 }
                 _ => return Err("Invalid state, lease or actor"),
             }
+        }
+        if card["retry_requested"] == true
+            && matches!(name, "cassette_verify" | "cassette_decide")
+            && rework::enabled()
+        {
+            card["retry_requested"] = json!(false);
+            card["rework_pending"] = json!(true);
+        }
+        if name == "cassette_edit" && card["rework_pending"] == true {
+            card["rework_pending"] = json!(false);
         }
         if name == "cassette_create" || name == "cassette_edit" {
             deck::patch(&mut card, a)?;

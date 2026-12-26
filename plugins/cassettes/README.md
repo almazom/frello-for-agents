@@ -60,7 +60,7 @@ desktop. The local adapter polls for rework every 15 seconds while running.
 Set reworkEnabled to false and restart the panel to disable local delivery.
 New submissions from the MCP adapter wake the panel if necessary.
 
-A rejection requests a new turn only for one unambiguous linked local thread
+When REWORK_MODEL is configured the server attempts a self-contained correction first. The card shows the queue status and correction history. A handoff requesting external work (or a rejection without server rework) requests a new turn only for one unambiguous linked local thread
 when ready. Missing or ambiguous targets leave the card open for manual pickup.
 Dispatch reservations under ~/.local/state/frello/retries prevent duplicate
 sends across restarts. On uncertain delivery inspect T3 before retrying.
