@@ -59,6 +59,7 @@ class Threads(unittest.TestCase):
                       link='https://app.t3.codes/threads/env/one')
         for fields, expected in [({}, True),
                                  (dict(activeRunId='', pendingRequestCount=0, archived=False), True),
+                                 (dict(pendingRequestCount=None), True),
                                  (dict(activeRunId='run'), False),
                                  (dict(pendingRequestCount=1), False),
                                  (dict(archived=True), False)]:

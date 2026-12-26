@@ -25,7 +25,7 @@ class Desktop:
         rows = json.loads(self.cli('thread','list','--project',pid,'--json'))
         return [dict(id=t['threadId'], title=t['title'], link=t['link'],
                      ready=not (t.get('waitingForInput') or t.get('settled') or t.get('blockedOnThreadWait')
-                                or t.get('activeRunId') or t.get('pendingRequestCount', 0) > 0 or t.get('archived'))
+                                or t.get('activeRunId') or (t.get('pendingRequestCount') or 0) > 0 or t.get('archived'))
                      and t['status'] in ('completed','idle','failed','interrupted','cancelled'))
                 for t in rows if t['projectId']==pid and
                 re.fullmatch(r'https://app\.t3\.codes/threads/[\w-]+/[\w%:.-]+',t.get('link',''))]
