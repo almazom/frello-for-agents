@@ -103,10 +103,10 @@ frello status
 
 ### Подробнее
 
-- [Архитектура и SQLite](docs/architecture.md)
-- [Capsule DSL и JSONL IR](docs/capsule-dsl.md)
-- [Строгий шаблон DoD](docs/dod-template.md)
-- [Раскадровка анимации](docs/animation-storyboard.md)
+- [Архитектура и SQLite](docs/ru/architecture.md)
+- [Capsule DSL и JSONL IR](docs/ru/capsule-dsl.md)
+- [Строгий шаблон DoD](docs/ru/dod-template.md)
+- [Раскадровка анимации](docs/ru/animation-storyboard.md)
 - [Версионирование](VERSIONING.ru.md) &middot; [История изменений](CHANGELOG.ru.md) &middot; [Участие в разработке](CONTRIBUTING.ru.md) &middot; [Лицензия MIT](LICENSE)
 
 <p align="center">

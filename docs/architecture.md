@@ -1,3 +1,5 @@
+**English** &middot; [Русский](ru/architecture.md) &middot; [中文](zh/architecture.md)
+
 # Architecture
 
 `frello` is a local-first, post-human issue tracker built on **SQLite WAL + FTS5** and a **SHA-256 content-addressed store (CAS)**.

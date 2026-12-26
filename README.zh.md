@@ -103,10 +103,10 @@ frello status
 
 ### 深入了解
 
-- [架构与 SQLite](docs/architecture.md)
-- [Capsule DSL 与 JSONL IR](docs/capsule-dsl.md)
-- [严格 DoD 模板](docs/dod-template.md)
-- [动画分镜](docs/animation-storyboard.md)
+- [架构与 SQLite](docs/zh/architecture.md)
+- [Capsule DSL 与 JSONL IR](docs/zh/capsule-dsl.md)
+- [严格 DoD 模板](docs/zh/dod-template.md)
+- [动画分镜](docs/zh/animation-storyboard.md)
 - [版本策略](VERSIONING.zh.md) &middot; [更新日志](CHANGELOG.zh.md) &middot; [贡献指南](CONTRIBUTING.zh.md) &middot; [MIT 许可证](LICENSE)
 
 <p align="center">

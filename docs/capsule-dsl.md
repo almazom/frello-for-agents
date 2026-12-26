@@ -1,3 +1,5 @@
+**English** &middot; [Русский](ru/capsule-dsl.md) &middot; [中文](zh/capsule-dsl.md)
+
 # Capsule DSL & JSONL IR v1
 
 `frello` separates its **read** and **write** formats to maximize token economy, prompt-cache prefix stability, and parser reliability.

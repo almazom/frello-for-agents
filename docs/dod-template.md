@@ -1,3 +1,5 @@
+**English** &middot; [Русский](ru/dod-template.md) &middot; [中文](zh/dod-template.md)
+
 # Strict Definition of Done (DoD) Template
 
 Every task decomposed in `frello` should include:

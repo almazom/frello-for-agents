@@ -1,3 +1,5 @@
+**English** &middot; [Русский](ru/animation-storyboard.md) &middot; [中文](zh/animation-storyboard.md)
+
 # Animation Storyboard — Duty Window Cyclops × `frello`
 
 A calm, minimalist literary-editorial animation plan (New Yorker / Fitzcarraldo Editions ink aesthetic + single accent color `#0D5CAB` / `#2E80D6`). **Logo #20 stays untouched.**
