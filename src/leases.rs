@@ -6,6 +6,7 @@ use crate::errors::{FrelloError, Result};
 use crate::ir::{validate_sha256, validate_text_limit};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -371,6 +372,7 @@ pub fn verify_node(
     expected_submit_seq: Option<i64>,
     verify_fence: Option<i64>,
     actor_role: &str,
+    commit_sha: Option<&str>,
 ) -> Result<String> {
     if verdict != "pass" && verdict != "fail" {
         return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("invalid verdict={verdict}")));
@@ -379,11 +381,17 @@ pub fn verify_node(
     let t = now_ms();
     db.conn.execute_batch("BEGIN IMMEDIATE;")?;
     let res = (|| -> Result<String> {
-        let cur_state: String = db
+        let (cur_state, pred_text): (String, String) = db
             .conn
-            .query_row("SELECT computed_state FROM nodes WHERE id = ?1;", params![node_id], |r| r.get(0))
+            .query_row("SELECT computed_state, predicate FROM nodes WHERE id = ?1;", params![node_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .optional()?
             .ok_or_else(|| FrelloError::new("ERR_UNKNOWN_NODE", format!("id={node_id}")))?;
+        let mut phasher = Sha256::new();
+        phasher.update(pred_text.as_bytes());
+        let predicate_hash = format!("{:x}", phasher.finalize());
+
         if cur_state != "verifying" {
             return Err(FrelloError::new(
                 "ERR_STALE_FENCE",
@@ -431,37 +439,36 @@ pub fn verify_node(
             return Err(FrelloError::new("ERR_STALE_FENCE", format!("submit seq={sub_seq} already verified")));
         }
 
-        if actor_role != "runner" && sub_actor == actor_id {
+        // Post-human invariant: disjoint_actors — no role exemption (v1.0.0-alpha.2).
+        if sub_actor == actor_id {
             return Err(FrelloError::new("ERR_SELF_VERIFY_FORBIDDEN", format!("node={node_id} actor={actor_id}")));
         }
 
-        // Kimi #1: require active verify-lease with matching holder and fencing_token.
-        if actor_role != "runner" {
-            let vlease: Option<(String, i64, i64)> = db
-                .conn
-                .query_row(
-                    "SELECT holder_id, fencing_token, expires_at FROM leases WHERE node_id = ?1 AND lease_kind = 'verify';",
-                    params![node_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .optional()?;
-            match vlease {
-                Some((vh, vf, vexp)) if vexp > t => {
-                    if vh != actor_id {
-                        return Err(FrelloError::new("ERR_LEASE_OWNER_MISMATCH", format!("verify_holder={vh}")));
-                    }
-                    if let Some(req_f) = verify_fence {
-                        if req_f != vf {
-                            return Err(FrelloError::new("ERR_STALE_FENCE", format!("expected_fence=v{vf} got=v{req_f}")));
-                        }
+        // Require active verify-lease with matching holder and fencing_token — no role bypass.
+        let vlease: Option<(String, i64, i64)> = db
+            .conn
+            .query_row(
+                "SELECT holder_id, fencing_token, expires_at FROM leases WHERE node_id = ?1 AND lease_kind = 'verify';",
+                params![node_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        match vlease {
+            Some((vh, vf, vexp)) if vexp > t => {
+                if vh != actor_id {
+                    return Err(FrelloError::new("ERR_LEASE_OWNER_MISMATCH", format!("verify_holder={vh}")));
+                }
+                if let Some(req_f) = verify_fence {
+                    if req_f != vf {
+                        return Err(FrelloError::new("ERR_STALE_FENCE", format!("expected_fence=v{vf} got=v{req_f}")));
                     }
                 }
-                _ => {
-                    return Err(FrelloError::new(
-                        "ERR_VERIFY_LEASE_REQUIRED",
-                        format!("node={node_id} actor={actor_id}"),
-                    ));
-                }
+            }
+            _ => {
+                return Err(FrelloError::new(
+                    "ERR_VERIFY_LEASE_REQUIRED",
+                    format!("node={node_id} actor={actor_id}"),
+                ));
             }
         }
         db.conn.execute("DELETE FROM leases WHERE node_id = ?1 AND lease_kind = 'verify';", params![node_id])?;
@@ -492,7 +499,17 @@ pub fn verify_node(
                 )?;
             }
         }
-        let p = json!({"args": {"verdict": verdict, "reason": reason, "inputs_hash": ihash, "submit_seq": sub_seq, "evidence_shas": sub_shas}});
+        let mut args_obj = serde_json::Map::new();
+        args_obj.insert("verdict".into(), json!(verdict));
+        args_obj.insert("reason".into(), json!(reason));
+        args_obj.insert("inputs_hash".into(), json!(ihash));
+        args_obj.insert("predicate_hash".into(), json!(predicate_hash));
+        args_obj.insert("submit_seq".into(), json!(sub_seq));
+        args_obj.insert("evidence_shas".into(), json!(sub_shas));
+        if let Some(cs) = commit_sha {
+            args_obj.insert("commit_sha".into(), json!(cs));
+        }
+        let p = json!({"args": args_obj});
         db.append_event(node_id, actor_id, actor_role, "verify", &p, t, verify_fence, None)?;
         let st = db.recompute_node(node_id, t)?;
         // Kimi #7: always transitively recompute dependents on BOTH pass and fail.
@@ -514,11 +531,10 @@ pub fn verify_node(
                     if let Some((pk, pg)) = pinfo {
                         if pk == "intent" {
                             let did = Uuid::new_v4().to_string();
+                            // Structured event only — no hardcoded English prose in core (v1.0.0-alpha.2).
                             let pl = json!({
                                 "schema_ver": 1, "delivery_id": did, "event": "on_intent_sealed",
-                                "intent_id": p_id, "pulse_lines": [format!("[INTENT {p_id}] Sealed: {pg}")],
-                                "dsl_summary": format!("I:{p_id} S:sealed G:{pg}"),
-                                "dead_paths": [], "artifacts": []
+                                "intent_id": p_id, "state": "sealed", "goal": pg, "ts": t
                             });
                             db.conn.execute(
                                 "INSERT INTO outbox(delivery_id, hook_event, payload, status, attempts, next_retry_at, created_at)

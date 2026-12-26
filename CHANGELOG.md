@@ -1,5 +1,27 @@
 # Changelog — frello
 
+## 1.0.0-alpha.2 (2026-12-26) — post-human Unix primitives & leak cleanup
+
+**Channel:** alpha · **Build:** 2 · **Tag:** `v1.0.0-alpha.2`
+
+### Простым языком
+Убрали из ядра `frello` последние человеческие подпорки и добавили чистые Unix-примитивы для свободных агентов: теперь задачи не получают навязанный ручной `judge("verified")`, никто не может обойти проверку аренды через роль `runner`, а внешние инструменты (`code-review`, `auto-commit`, OpenViking) стыкуются снаружи через поток `events --since-seq` и пайпы `cas put/get`.
+
+### Технически
+- **Leak cleanup (`planner.rs`, `leases.rs`, `db.rs`):** убран дефолт `judge("verified")` в `seed_node()`, `ERR_MISSING_KILL_TEST` больше не блокирует создание эпиков, `ask_human` принимает свободную непустую категорию, убран обход `actor_role == "runner"` в `verify_node()`, убраны захардкоженные английские `pulse_lines` из `outbox`.
+- **Unix primitives (`main.rs`):** добавлены `frello events --since-seq <N> [--op <csv>] [--limit <M>]` (NDJSON `ORDER BY seq ASC`), `frello cas put` / `frello cas get <sha256>` (stdin/stdout пайпы), `--max-tok` у `claim`, полный 64-символьный `sha256` у `sub`, единый `--json` на `init`, `hb`, `yield`, `dead`, `ask`, `answer`, `backup`.
+- **Pure invariants (`leases.rs`, `verifier.rs`):** `disjoint_actors` без исключений по ролям, `predicate_hash` (SHA-256 предиката) в каждом `verify`-событии, `--base-ref <rev>` для `diff<N`, опциональный `--commit-sha <sha>` с проверкой через `git rev-parse --verify`.
+
+### Проверка
+- [x] `cargo test --release` — 16/16 OK (0 warnings)
+- [x] `frello cas put | frello cas get` и `frello events --since-seq` проверены на живом бинаре
+- [x] Все 4 задачи `i5` (`a2.e1`–`a2.e4`) закрыты через сам `frello` (`sealed=5`)
+
+### Известные ограничения
+- Это `alpha.2` сборка на Rust (`aarch64-apple-darwin`); кросс-сборка Linux и переход в `beta.1` запланированы далее.
+
+---
+
 ## 1.0.0-alpha.1 (2026-12-26) — single-binary Rust engine & all 10 Kimi 3.1 Pro P0 fixes
 
 **Channel:** alpha · **Build:** 1 · **Tag:** `v1.0.0-alpha.1`

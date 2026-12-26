@@ -29,9 +29,30 @@ fn check_repo_file(repo_root: &Path, rel: &str) -> Result<std::path::PathBuf> {
     Ok(resolved)
 }
 
-fn count_diff_lines(repo_root: &Path) -> Result<usize> {
+pub fn verify_commit_sha(repo_root: &Path, rev: &str) -> Result<String> {
+    let out = Command::new("git")
+        .args(["rev-parse", "--verify", rev])
+        .current_dir(repo_root)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
+        .output()
+        .map_err(|e| FrelloError::new("ERR_IO", format!("git rev-parse failed: {e}")))?;
+    if !out.status.success() {
+        return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("invalid commit_sha: {rev}")));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn count_diff_lines(repo_root: &Path, base_ref: Option<&str>) -> Result<usize> {
+    let range_arg;
+    let diff_args: Vec<&str> = if let Some(base) = base_ref {
+        range_arg = format!("{base}..HEAD");
+        vec!["diff", "--numstat", &range_arg]
+    } else {
+        vec!["diff", "--numstat"]
+    };
     let tracked = Command::new("git")
-        .args(["diff", "--numstat"])
+        .args(&diff_args)
         .current_dir(repo_root)
         .env_clear()
         .env("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
@@ -75,7 +96,12 @@ fn count_diff_lines(repo_root: &Path) -> Result<usize> {
     Ok(total)
 }
 
-pub fn run_predicates(repo_root: &Path, predicates: &[PredicateCheck], allow_cmd: bool) -> VerifyOutcome {
+pub fn run_predicates(
+    repo_root: &Path,
+    predicates: &[PredicateCheck],
+    allow_cmd: bool,
+    base_ref: Option<&str>,
+) -> VerifyOutcome {
     let mut details = Vec::new();
     for p in predicates {
         match p {
@@ -91,7 +117,7 @@ pub fn run_predicates(repo_root: &Path, predicates: &[PredicateCheck], allow_cmd
                 }
             },
             PredicateCheck::Diff { max_lines } => {
-                let actual = count_diff_lines(repo_root).unwrap_or(usize::MAX);
+                let actual = count_diff_lines(repo_root, base_ref).unwrap_or(usize::MAX);
                 if actual < *max_lines {
                     details.push(format!("PASS diff<{max_lines} (actual={actual})"));
                 } else {

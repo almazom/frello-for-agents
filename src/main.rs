@@ -21,7 +21,7 @@ use clap::{Parser, Subcommand};
 use rusqlite::params;
 use serde_json::json;
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 const AGENTS_SNIPPET: &str = r#"Task tracking uses `frello` (no human board).
@@ -52,7 +52,7 @@ on_dead_path = []
 "#;
 
 #[derive(Parser)]
-#[command(name = "frello", version = "1.0.0-alpha.1", about = "Post-human issue tracker for AI agents")]
+#[command(name = "frello", version = "1.0.0-alpha.2", about = "Post-human issue tracker for AI agents")]
 struct Cli {
     #[arg(long, global = true)]
     dir: Option<PathBuf>,
@@ -105,6 +105,8 @@ enum Cmd {
         role: String,
         #[arg(long, default_value_t = 900)]
         ttl: i64,
+        #[arg(long, default_value_t = 250)]
+        max_tok: usize,
     },
     Hb {
         node_id: String,
@@ -157,6 +159,10 @@ enum Cmd {
         reason: String,
         #[arg(long)]
         submit_seq: Option<i64>,
+        #[arg(long)]
+        base_ref: Option<String>,
+        #[arg(long)]
+        commit_sha: Option<String>,
     },
     Capsule {
         node_id: String,
@@ -233,8 +239,17 @@ enum Cmd {
     Events {
         #[arg(default_value = "export")]
         action: String,
+        #[arg(long)]
+        since_seq: Option<i64>,
+        #[arg(long)]
+        op: Option<String>,
         #[arg(long, default_value_t = 100)]
         limit: usize,
+    },
+    Cas {
+        #[arg(value_parser = ["put", "get"])]
+        action: String,
+        sha256: Option<String>,
     },
     Backup {
         dest: PathBuf,
@@ -292,7 +307,7 @@ fn run(cli: Cli) -> Result<i32> {
             let db = FrelloDB::open(fdir.join("state.db"))?;
             db.init_schema()?;
             if !cli.quiet {
-                println!("initialized {}", fdir.display());
+                println!("{}", if cli.json { json!({"ok": true, "frello_dir": fdir.display().to_string()}).to_string() } else { format!("initialized {}", fdir.display()) });
             }
             Ok(0)
         }
@@ -364,8 +379,8 @@ fn run(cli: Cli) -> Result<i32> {
                     }
                     Ok(0)
                 }
-                Cmd::Claim { node_id, actor, role, ttl } => {
-                    let (fence, cap) = claim_node(&db, &node_id, &actor_name(actor.as_deref()), &role, ttl, true, 250, now_ms())?;
+                Cmd::Claim { node_id, actor, role, ttl, max_tok } => {
+                    let (fence, cap) = claim_node(&db, &node_id, &actor_name(actor.as_deref()), &role, ttl, true, max_tok, now_ms())?;
                     if cli.quiet {
                         println!("{node_id}#v{fence}");
                     } else if cli.json {
@@ -376,11 +391,17 @@ fn run(cli: Cli) -> Result<i32> {
                     Ok(0)
                 }
                 Cmd::Hb { node_id, fence, ttl, actor } => {
-                    heartbeat_node(&db, &node_id, fence, ttl, &actor_name(actor.as_deref()))?;
+                    let new_exp = heartbeat_node(&db, &node_id, fence, ttl, &actor_name(actor.as_deref()))?;
+                    if !cli.quiet && cli.json {
+                        println!("{}", json!({"ok": true, "node_id": node_id, "fence": fence, "expires_at": new_exp}));
+                    }
                     Ok(0)
                 }
                 Cmd::Yield { node_id, fence, actor, reason } => {
-                    yield_node(&db, &node_id, fence, &actor_name(actor.as_deref()), &reason)?;
+                    let st = yield_node(&db, &node_id, fence, &actor_name(actor.as_deref()), &reason)?;
+                    if !cli.quiet && cli.json {
+                        println!("{}", json!({"ok": true, "node_id": node_id, "state": st}));
+                    }
                     Ok(0)
                 }
                 Cmd::Sub { node_id, fence, actor, file, kind, summary, tokens_used, idemp } => {
@@ -393,22 +414,27 @@ fn run(cli: Cli) -> Result<i32> {
                     };
                     let seq = submit_node(&db, &node_id, fence, &actor_name(actor.as_deref()), &[sha.clone()], &summary, &kind, tokens_used, idemp.as_deref(), Some(&cas))?;
                     if !cli.quiet {
-                        println!("{}", if cli.json { json!({"seq": seq, "sha256": sha}).to_string() } else { format!("sub seq={seq} sha:{}", &sha[..12]) });
+                        println!("{}", if cli.json { json!({"seq": seq, "sha256": sha}).to_string() } else { format!("sub seq={seq} sha:{sha}") });
                     }
                     Ok(0)
                 }
-                Cmd::Ver { node_id, actor, pass, fail, auto, fence, reason, submit_seq } => {
+                Cmd::Ver { node_id, actor, pass, fail, auto, fence, reason, submit_seq, base_ref, commit_sha } => {
                     let actor_str = actor_name(actor.as_deref());
+                    let resolved_commit = if let Some(ref rev) = commit_sha {
+                        Some(verifier::verify_commit_sha(&cas.repo_root, rev)?)
+                    } else {
+                        None
+                    };
                     if auto {
                         let pred_raw: String = db
                             .conn
                             .query_row("SELECT predicate FROM nodes WHERE id = ?1;", params![node_id], |r| r.get(0))?;
                         let preds = predicates::parse_predicates(&pred_raw)?;
-                        let outcome = verifier::run_predicates(&cas.repo_root, &preds, false);
+                        let outcome = verifier::run_predicates(&cas.repo_root, &preds, false, base_ref.as_deref());
                         let verdict = if outcome.passed { "pass" } else { "fail" };
-                        let st = verify_node(&db, &node_id, "autoverifier", verdict, &outcome.reason, submit_seq, fence, "runner")?;
+                        let st = verify_node(&db, &node_id, "autoverifier", verdict, &outcome.reason, submit_seq, fence, "verifier", resolved_commit.as_deref())?;
                         if !cli.quiet {
-                            println!("{}", if cli.json { json!({"node_id": node_id, "state": st, "verdict": verdict, "reason": outcome.reason}).to_string() } else { format!("{node_id} -> {st} ({verdict}: {})", outcome.reason) });
+                            println!("{}", if cli.json { json!({"node_id": node_id, "state": st, "verdict": verdict, "reason": outcome.reason, "commit_sha": resolved_commit}).to_string() } else { format!("{node_id} -> {st} ({verdict}: {})", outcome.reason) });
                         }
                         return Ok(if outcome.passed { 0 } else { 1 });
                     }
@@ -416,9 +442,9 @@ fn run(cli: Cli) -> Result<i32> {
                         return Err(FrelloError::new("ERR_DSL_SYNTAX", "pass --auto or exactly one of --pass / --fail"));
                     }
                     let verdict = if pass { "pass" } else { "fail" };
-                    let st = verify_node(&db, &node_id, &actor_str, verdict, &reason, submit_seq, fence, "verifier")?;
+                    let st = verify_node(&db, &node_id, &actor_str, verdict, &reason, submit_seq, fence, "verifier", resolved_commit.as_deref())?;
                     if !cli.quiet {
-                        println!("{}", if cli.json { json!({"node_id": node_id, "state": st}).to_string() } else { format!("{node_id} -> {st}") });
+                        println!("{}", if cli.json { json!({"node_id": node_id, "state": st, "commit_sha": resolved_commit}).to_string() } else { format!("{node_id} -> {st}") });
                     }
                     Ok(0)
                 }
@@ -465,19 +491,22 @@ fn run(cli: Cli) -> Result<i32> {
                 }
                 Cmd::Dead { node_id, approach, reason, sha, actor } => {
                     record_dead_path(&db, &node_id, &approach, &reason, &sha, "", &actor_name(actor.as_deref()))?;
+                    if !cli.quiet && cli.json {
+                        println!("{}", json!({"ok": true, "node_id": node_id, "approach": approach}));
+                    }
                     Ok(0)
                 }
                 Cmd::Ask { node_id, question, cat, opt, actor } => {
                     let qid = ask_human(&db, &node_id, &question, &cat, &opt, &actor_name(actor.as_deref()))?;
                     if !cli.quiet {
-                        println!("{qid}");
+                        println!("{}", if cli.json { json!({"ok": true, "question_id": qid, "category": cat}).to_string() } else { qid });
                     }
                     Ok(0)
                 }
                 Cmd::Answer { question_id, choice, actor } => {
                     let unblocked = answer_human(&db, &question_id, &choice, &actor_name(actor.as_deref()))?;
                     if !cli.quiet {
-                        println!("{}", if unblocked.is_empty() { "ok".to_string() } else { unblocked.join(",") });
+                        println!("{}", if cli.json { json!({"ok": true, "question_id": question_id, "unblocked": unblocked}).to_string() } else if unblocked.is_empty() { "ok".to_string() } else { unblocked.join(",") });
                     }
                     Ok(0)
                 }
@@ -561,30 +590,77 @@ fn run(cli: Cli) -> Result<i32> {
                     }
                     Ok(0)
                 }
-                Cmd::Events { action, limit } => {
+                Cmd::Events { action, since_seq, op, limit } => {
                     if action != "export" {
                         return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("unknown events action={action}")));
                     }
-                    let mut stmt = db.conn.prepare(
-                        "SELECT seq, node_id, actor_id, actor_role, op, fencing_token, payload, ts FROM events ORDER BY seq DESC LIMIT ?1;",
-                    )?;
-                    let rows = stmt.query_map(params![limit as i64], |r| {
-                        Ok(json!({
-                            "seq": r.get::<_, i64>(0)?,
-                            "node_id": r.get::<_, String>(1)?,
-                            "actor_id": r.get::<_, String>(2)?,
-                            "actor_role": r.get::<_, String>(3)?,
-                            "op": r.get::<_, String>(4)?,
-                            "fencing_token": r.get::<_, Option<i64>>(5)?,
-                            "payload": r.get::<_, String>(6)?,
-                            "ts": r.get::<_, i64>(7)?
-                        }))
+                    let op_filter: Vec<String> = op
+                        .as_deref()
+                        .unwrap_or("")
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect();
+                    let (sql, start_seq) = if let Some(s) = since_seq {
+                        (
+                            "SELECT seq, node_id, actor_id, actor_role, op, fencing_token, payload, ts FROM events WHERE seq > ?1 ORDER BY seq ASC LIMIT ?2;",
+                            s,
+                        )
+                    } else {
+                        (
+                            "SELECT seq, node_id, actor_id, actor_role, op, fencing_token, payload, ts FROM events WHERE seq > ?1 ORDER BY seq DESC LIMIT ?2;",
+                            0,
+                        )
+                    };
+                    let mut stmt = db.conn.prepare(sql)?;
+                    let rows = stmt.query_map(params![start_seq, limit as i64], |r| {
+                        Ok((
+                            r.get::<_, String>(4)?,
+                            json!({
+                                "seq": r.get::<_, i64>(0)?,
+                                "node_id": r.get::<_, String>(1)?,
+                                "actor_id": r.get::<_, String>(2)?,
+                                "actor_role": r.get::<_, String>(3)?,
+                                "op": r.get::<_, String>(4)?,
+                                "fencing_token": r.get::<_, Option<i64>>(5)?,
+                                "payload": r.get::<_, String>(6)?,
+                                "ts": r.get::<_, i64>(7)?
+                            }),
+                        ))
                     })?;
                     for row in rows {
-                        println!("{}", row?.to_string());
+                        let (ev_op, j) = row?;
+                        if !op_filter.is_empty() && !op_filter.iter().any(|x| x == &ev_op) {
+                            continue;
+                        }
+                        println!("{}", j.to_string());
                     }
                     Ok(0)
                 }
+                Cmd::Cas { action, sha256 } => match action.as_str() {
+                    "put" => {
+                        let mut buf = Vec::new();
+                        io::stdin().take((cas.max_artifact_bytes + 1) as u64).read_to_end(&mut buf)?;
+                        let sha = cas.put_bytes(&db, &buf)?;
+                        if cli.json {
+                            println!("{}", json!({"ok": true, "sha256": sha, "size_bytes": buf.len()}));
+                        } else {
+                            println!("{sha}");
+                        }
+                        Ok(0)
+                    }
+                    "get" => {
+                        let sha = sha256
+                            .as_deref()
+                            .ok_or_else(|| FrelloError::new("ERR_DSL_SYNTAX", "cas get requires <sha256>"))?;
+                        cas.verify_blob_file(&db, sha)?;
+                        let bytes = fs::read(cas.blob_path(sha)?)?;
+                        io::stdout().write_all(&bytes)?;
+                        Ok(0)
+                    }
+                    _ => unreachable!(),
+                },
                 Cmd::Backup { dest } => {
                     if let Some(parent) = dest.parent() {
                         fs::create_dir_all(parent)?;
@@ -593,7 +669,7 @@ fn run(cli: Cli) -> Result<i32> {
                     let backup = rusqlite::backup::Backup::new(&db.conn, &mut dst)?;
                     backup.run_to_completion(5, std::time::Duration::from_millis(5), None)?;
                     if !cli.quiet {
-                        println!("backed up to {}", dest.display());
+                        println!("{}", if cli.json { json!({"ok": true, "dest": dest.display().to_string()}).to_string() } else { format!("backed up to {}", dest.display()) });
                     }
                     Ok(0)
                 }
@@ -654,16 +730,16 @@ mod tests {
         let sub_seq = submit_node(&db, "t1", f, "w1", &[sha], "ok", "artifact", 0, None, Some(&cas)).unwrap();
 
         // Without verify lease -> rejected.
-        let err = verify_node(&db, "t1", "v1", "pass", "", Some(sub_seq), None, "verifier").unwrap_err();
+        let err = verify_node(&db, "t1", "v1", "pass", "", Some(sub_seq), None, "verifier", None).unwrap_err();
         assert_eq!(err.code, "ERR_VERIFY_LEASE_REQUIRED");
 
         // With verify lease -> sealed.
         let (vf, _) = claim_node(&db, "t1", "v1", "verify", 60, false, 250, now_ms()).unwrap();
-        let st = verify_node(&db, "t1", "v1", "pass", "", Some(sub_seq), Some(vf), "verifier").unwrap();
+        let st = verify_node(&db, "t1", "v1", "pass", "", Some(sub_seq), Some(vf), "verifier", None).unwrap();
         assert_eq!(st, "sealed");
 
         // Second verifier cannot overwrite sealed verdict.
-        let err2 = verify_node(&db, "t1", "v2", "fail", "late", Some(sub_seq), None, "verifier").unwrap_err();
+        let err2 = verify_node(&db, "t1", "v2", "fail", "late", Some(sub_seq), None, "verifier", None).unwrap_err();
         assert_eq!(err2.code, "ERR_STALE_FENCE");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -734,7 +810,7 @@ mod tests {
         let sha = cas.put_bytes(&db, b"archive-me").unwrap();
         let sub_seq = submit_node(&db, "i1", f, "w1", &[sha.clone()], "ok", "artifact", 0, None, Some(&cas)).unwrap();
         let (vf, _) = claim_node(&db, "i1", "v1", "verify", 60, false, 250, now_ms()).unwrap();
-        verify_node(&db, "i1", "v1", "pass", "", Some(sub_seq), Some(vf), "verifier").unwrap();
+        verify_node(&db, "i1", "v1", "pass", "", Some(sub_seq), Some(vf), "verifier", None).unwrap();
         hooks::gc_archive_intent(&db, "i1", "sys").unwrap();
         let freed = cas.evict_archived(&db, 1024).unwrap();
         assert!(freed > 0);
@@ -760,7 +836,7 @@ mod tests {
             let sha = cas.put_bytes(&db, id.as_bytes()).unwrap();
             let seq = submit_node(&db, id, f, "w1", &[sha], "ok", "artifact", 0, None, Some(&cas)).unwrap();
             let (vf, _) = claim_node(&db, id, "v1", "verify", 60, false, 250, now_ms()).unwrap();
-            verify_node(&db, id, "v1", "pass", "", Some(seq), Some(vf), "verifier").unwrap();
+            verify_node(&db, id, "v1", "pass", "", Some(seq), Some(vf), "verifier", None).unwrap();
         }
         // Add new unsealed dep b -> d via link IR command.
         let link_cmd = parse_jsonl_lines(
@@ -819,6 +895,59 @@ mod tests {
         );
         assert!(res.is_err());
         assert_eq!(res.unwrap_err().code, "ERR_DSL_SYNTAX");
+    }
+
+    #[test]
+    fn test_a2_no_judge_default_and_runner_no_bypass() {
+        let dir = std::env::temp_dir().join(format!("frello_a2_1_{}", uuid::Uuid::new_v4()));
+        let cas = CASStore::new(dir.join("cas"), dir.clone(), 10_485_760, 100_000_000).unwrap();
+        let db = FrelloDB::open(dir.join("state.db")).unwrap();
+        db.init_schema().unwrap();
+        let tid = seed_node(&db, "bare task", "human", "", 10000, true).unwrap();
+        let pred: String = db.conn.query_row("SELECT predicate FROM nodes WHERE id = ?1;", params![tid], |r| r.get(0)).unwrap();
+        assert_eq!(pred, "");
+
+        let (f, _) = claim_node(&db, &tid, "w1", "work", 60, false, 250, now_ms()).unwrap();
+        let sha = cas.put_bytes(&db, b"proof").unwrap();
+        let sub_seq = submit_node(&db, &tid, f, "w1", &[sha], "ok", "artifact", 0, None, Some(&cas)).unwrap();
+
+        // Even actor_role="runner" CANNOT bypass self-verify or verify-lease requirement.
+        let err_self = verify_node(&db, &tid, "w1", "pass", "", Some(sub_seq), None, "runner", None).unwrap_err();
+        assert_eq!(err_self.code, "ERR_SELF_VERIFY_FORBIDDEN");
+        let err_lease = verify_node(&db, &tid, "other", "pass", "", Some(sub_seq), None, "runner", None).unwrap_err();
+        assert_eq!(err_lease.code, "ERR_VERIFY_LEASE_REQUIRED");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_a2_predicate_hash_and_commit_sha_recorded() {
+        let dir = std::env::temp_dir().join(format!("frello_a2_2_{}", uuid::Uuid::new_v4()));
+        let cas = CASStore::new(dir.join("cas"), dir.clone(), 10_485_760, 100_000_000).unwrap();
+        let db = FrelloDB::open(dir.join("state.db")).unwrap();
+        db.init_schema().unwrap();
+        db.create_node("t1", "task", "g", "exists(\"a.txt\")", "", "", "", 50000, "low", "", 1000).unwrap();
+        let (f, _) = claim_node(&db, "t1", "w1", "work", 60, false, 250, now_ms()).unwrap();
+        let sha = cas.put_bytes(&db, b"p").unwrap();
+        let sub_seq = submit_node(&db, "t1", f, "w1", &[sha], "ok", "artifact", 0, None, Some(&cas)).unwrap();
+        let (vf, _) = claim_node(&db, "t1", "v1", "verify", 60, false, 250, now_ms()).unwrap();
+        verify_node(&db, "t1", "v1", "pass", "", Some(sub_seq), Some(vf), "verifier", Some("deadbeef")).unwrap();
+        let raw: String = db.conn.query_row("SELECT payload FROM events WHERE node_id = 't1' AND op = 'verify' ORDER BY seq DESC LIMIT 1;", [], |r| r.get(0)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert!(v.pointer("/args/predicate_hash").and_then(|x| x.as_str()).unwrap_or("").len() == 64);
+        assert_eq!(v.pointer("/args/commit_sha").and_then(|x| x.as_str()), Some("deadbeef"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_a2_ask_allows_freeform_category() {
+        let dir = std::env::temp_dir().join(format!("frello_a2_3_{}", uuid::Uuid::new_v4()));
+        let db = FrelloDB::open(dir.join("state.db")).unwrap();
+        db.init_schema().unwrap();
+        let tid = seed_node(&db, "root", "human", "", 10000, true).unwrap();
+        let qid = ask_human(&db, &tid, "pick color?", "design", "blue|black", "p1").unwrap();
+        assert!(qid.starts_with('q'));
+        assert!(ask_human(&db, &tid, "empty cat?", "", "a|b", "p1").is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -580,7 +580,7 @@ impl FrelloDB {
             }
         }
 
-        if !goal.is_empty() && (!pred.is_empty() || kind == "epic" || kind == "intent") {
+        if !goal.is_empty() {
             return Ok("ready".to_string());
         }
         Ok("forming".to_string())

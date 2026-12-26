@@ -101,9 +101,6 @@ pub fn execute_ir_commands(db: &FrelloDB, cmds: &[IRCommand]) -> Result<Vec<Valu
                         let cid = o.get("id").and_then(|v| v.as_str()).unwrap();
                         let kind = o.get("kind").and_then(|v| v.as_str()).unwrap_or("task");
                         let ktest = o.get("kill_test").and_then(|v| v.as_str()).unwrap_or("");
-                        if kind == "epic" && ktest.trim().is_empty() {
-                            return Err(FrelloError::new("ERR_MISSING_KILL_TEST", format!("node={cid}")));
-                        }
                         db.create_node(
                             cid,
                             kind,
@@ -194,7 +191,8 @@ pub fn seed_node(db: &FrelloDB, goal: &str, actor: &str, constraints: &str, budg
         let n = db.next_seq("node_seq")?;
         let nid = if as_task { format!("t{n}") } else { format!("i{n}") };
         let kind = if as_task { "task" } else { "intent" };
-        let pred = if as_task { "judge(\"verified\")" } else { "" };
+        // No forced judge("verified") default: agents opt into manual judges explicitly (v1.0.0-alpha.2).
+        let pred = "";
         db.create_node(&nid, kind, goal, pred, "", constraints, "", budget_tok, "low", "", t)?;
         let p = json!({"args": {"kind": kind, "goal": goal, "predicate": pred, "constraints": constraints, "budget_tok": budget_tok}});
         db.append_event(&nid, actor, "human", "seed", &p, t, None, None)?;
@@ -214,11 +212,12 @@ pub fn seed_node(db: &FrelloDB, goal: &str, actor: &str, constraints: &str, budg
 }
 
 pub fn ask_human(db: &FrelloDB, parent_task_id: &str, question: &str, cat: &str, opt: &str, actor: &str) -> Result<String> {
-    if !matches!(cat, "taste" | "money" | "irreversible") {
-        return Err(FrelloError::new("ERR_ASK_NEEDS_CATEGORY", format!("got category={cat:?}")));
+    if cat.trim().is_empty() {
+        return Err(FrelloError::new("ERR_ASK_NEEDS_CATEGORY", "category must be non-empty"));
     }
     validate_text_limit("goal", question, 120)?;
     validate_text_limit("constraints", opt, 160)?;
+    validate_text_limit("category", cat, 40)?;
     let t = now_ms();
     db.conn.execute_batch("BEGIN IMMEDIATE;")?;
     let res = (|| -> Result<String> {
@@ -240,13 +239,8 @@ pub fn ask_human(db: &FrelloDB, parent_task_id: &str, question: &str, cat: &str,
         let did = Uuid::new_v4().to_string();
         let pl = json!({
             "schema_ver": 1, "delivery_id": did, "event": "on_human_choice",
-            "intent_id": parent_task_id,
-            "pulse_lines": [
-                format!("[BLOCKED {qid}] {question} ({opt})"),
-                format!("[ACTION] Reply: frello answer {qid} <choice>")
-            ],
-            "dsl_summary": format!("Q:{qid} cat={cat} {question}"),
-            "dead_paths": [], "artifacts": []
+            "node_id": qid, "parent_task_id": parent_task_id,
+            "category": cat, "question": question, "options": opt, "ts": t
         });
         db.conn.execute(
             "INSERT INTO outbox(delivery_id, hook_event, payload, status, attempts, next_retry_at, created_at)
