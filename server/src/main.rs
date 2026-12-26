@@ -1,3 +1,4 @@
+mod deck;
 use axum::{
     extract::{DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode},
@@ -49,7 +50,8 @@ async fn main() {
         );
     }
     let mut cfg = tokio_postgres::Config::new();
-    cfg.host(env("PGHOST"))
+    cfg.port(std::env::var("PGPORT").map_or(5432, |v| v.parse().expect("Invalid PGPORT")))
+        .host(env("PGHOST"))
         .user(env("PGUSER"))
         .dbname(env("PGDATABASE"))
         .password(env("PGPASSWORD"))
@@ -82,7 +84,11 @@ async fn main() {
             users: Arc::new(users),
         });
     axum::serve(
-        tokio::net::TcpListener::bind("0.0.0.0:8080").await.unwrap(),
+        tokio::net::TcpListener::bind(
+            std::env::var("FRELLO_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into()),
+        )
+        .await
+        .unwrap(),
         app,
     )
     .await
@@ -101,35 +107,43 @@ fn tools(ro: bool, may_decide: bool) -> Vec<V> {
     let mut add = |name: &str, description: &str, fields: &str, required: &str| {
         let mut props = json!({});
         for k in fields.split_whitespace() {
-            props[k] = match k {
+            props[k] = deck::schema(k).unwrap_or_else(|| match k {
                 "revision" | "limit" => json!({"type":"integer","minimum":1}),
                 "threads" | "options" | "plan" => json!({"type":"array","items":{"type":"string"}}),
-                "pass" => json!({"type":"boolean"}),
+                "ready_only" | "pass" => json!({"type":"boolean"}),
                 _ => json!({"type":"string"}),
-            };
+            });
         }
         out.push(json!({"name":format!("cassette_{name}"),"description":description,"inputSchema":{"type":"object","properties":props,"additionalProperties":false,"required":required.split_whitespace().collect::<Vec<_>>()}}));
     };
     add(
         "list",
-        "Accessible cards in ID order, optional project and exclusive cursor (max 100).",
-        "project after limit",
+        "Accessible cards in ID order, optional project and exclusive cursor (max 100). Use ready_only=true for available work. Rank by priority_score.",
+        "project after limit ready_only",
         "",
     );
     add("get", "Full card with evidence and history.", "id", "id");
     if !ro {
         add(
             "create",
-            "Open a card. human is the short outcome, info is context, plan is a list of steps. For a human decision provide question, options (recommended first) and recommendation (reason). threads contains thread IDs or URLs.",
-            "project title human agent acceptance threads info plan question options recommendation",
+            "Open a card. human is the short outcome, info is context, plan is a list of steps. For a human decision provide question, options (recommended first) and recommendation (reason). threads contains thread IDs or URLs. Capture ideas with phase=idea or icebox. Epic requires kill_test. parent and depends_on are project-local UUIDs. Checklists use exact strings. before/after describe visible impact, operator_checks are manual. points estimate effort, budget_tok is advisory.",
+            &format!("project title human agent acceptance threads info plan question options recommendation {}",deck::META),
             "project title",
         );
         add(
             "edit",
             "Patch an open card. Arrays replace previous values.",
-            "id revision title human agent acceptance threads info plan question options recommendation",
+            &format!("id revision title human agent acceptance threads info plan question options recommendation {}",deck::META),
             "id revision",
         );
+        add("note","Append a discussion entry, source or failed approach without losing the lease. Include reason with approach.","id revision text source approach reason","id revision text");
+        add(
+            "progress",
+            "Update completed checklist strings and cumulative token spend during the lease.",
+            "id revision completed tokens_used",
+            "id revision",
+        );
+        add("reopen","Reopen a verified result with a reason. Downstream work becomes stale and needs replanning.","id revision reason","id revision reason");
         if may_decide {
             add("decide", "Record a human decision on the current question. Supply exactly one offered choice or a free reply.", "id revision choice reply","id revision");
         }
@@ -142,7 +156,7 @@ fn tools(ro: bool, may_decide: bool) -> Vec<V> {
         add(
             "submit",
             "Submit proof text under the current lease (max 32768 bytes).",
-            "id revision evidence",
+            "id revision evidence completed tokens_used",
             "id revision evidence",
         );
         add(
@@ -248,9 +262,15 @@ fn valid(schema: &V, a: &V) -> bool {
         .unwrap()
         .iter()
         .all(|k| obj.contains_key(k.as_str().unwrap()))
-        && obj
-            .iter()
-            .all(|(k, v)| match schema["properties"][k]["type"].as_str() {
+        && obj.iter().all(|(k, v)| {
+            let prop = &schema["properties"][k];
+            if prop["enum"]
+                .as_array()
+                .is_some_and(|values| !values.contains(v))
+            {
+                return false;
+            }
+            match prop["type"].as_str() {
                 Some("string") => v.as_str().is_some_and(|s| {
                     !s.contains('\0')
                         && s.len()
@@ -260,8 +280,16 @@ fn valid(schema: &V, a: &V) -> bool {
                                 "evidence" => 32768,
                                 _ => 4096,
                             }
-                        && (!matches!(k.as_str(), "project" | "title" | "evidence" | "verdict")
-                            || !s.trim().is_empty())
+                        && (!matches!(
+                            k.as_str(),
+                            "project"
+                                | "title"
+                                | "evidence"
+                                | "verdict"
+                                | "reason"
+                                | "text"
+                                | "approach"
+                        ) || !s.trim().is_empty())
                 }),
                 Some("array") => v.as_array().is_some_and(|arr| {
                     arr.len() <= 32
@@ -270,10 +298,13 @@ fn valid(schema: &V, a: &V) -> bool {
                                 .is_some_and(|x| x.len() <= 512 && !x.contains('\0'))
                         })
                 }),
-                Some("integer") => v.as_i64().is_some_and(|n| n > 0),
+                Some("integer") => v.as_i64().is_some_and(|n| {
+                    n > 0 && n <= prop["maximum"].as_i64().unwrap_or(i64::MAX - 1)
+                }),
                 Some("boolean") => v.is_boolean(),
                 _ => false,
-            })
+            }
+        })
 }
 
 const DB: &str = "Database unavailable";
@@ -287,7 +318,7 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
     if name == "cassette_list" {
         let after = a["after"].as_str().unwrap_or("");
         let n = a["limit"].as_i64().unwrap_or(50).min(100);
-        let mut items:Vec<V>=client.query("SELECT data - 'evidence' FROM cards WHERE ('*'=ANY($1::text[]) OR project=ANY($1)) AND ($2::text IS NULL OR project=$2) AND id>$3 ORDER BY id LIMIT $4",&[scope,&project,&after,&(n+1)]).await.map_err(|_|DB)?.iter().map(|r|r.get(0)).collect();
+        let mut items:Vec<V>=client.query("SELECT data - 'evidence' FROM deck WHERE ('*'=ANY($1::text[]) OR project=ANY($1)) AND ($2::text IS NULL OR project=$2) AND id>$3 AND (NOT $5::boolean OR (data->>'available')::boolean) ORDER BY id LIMIT $4",&[scope,&project,&after,&(n+1),&a["ready_only"].as_bool().unwrap_or(false)]).await.map_err(|_|DB)?.iter().map(|r|r.get(0)).collect();
         let mut next = V::Null;
         if items.len() > n as usize {
             items.pop();
@@ -301,11 +332,22 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
         if u.read_only {
             return Err("Forbidden");
         }
+        let key: String = if name == "cassette_create" {
+            project.ok_or("Project required")?.to_owned()
+        } else {
+            tx.query_opt("SELECT project FROM cassettes WHERE id=$1 AND ('*'=ANY($2::text[]) OR project=ANY($2))",&[&id,scope]).await.map_err(|_|DB)?.ok_or("Card unavailable")?.get(0)
+        };
+        tx.query_one(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            &[&key],
+        )
+        .await
+        .map_err(|_| DB)?;
         let mut card;
         let mut lease = "clear";
         if name == "cassette_create" {
             id = Uuid::new_v4().to_string();
-            card = json!({"revision":1,"state":"open","human":"","agent":"","acceptance":"","threads":[],"actor":null,"verifier":null,"verdict":null,"evidence":null,"sha256":null});
+            card = json!({"kind":"task","phase":"ready","revision":1,"state":"open","human":"","agent":"","acceptance":"","threads":[],"actor":null,"verifier":null,"verdict":null,"evidence":null,"sha256":null});
             tx.execute(
                 "INSERT INTO cassettes(id,project,card) VALUES($1,$2,$3)",
                 &[&id, &project, &card],
@@ -321,10 +363,50 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
             }
             card["revision"] = json!(a["revision"].as_i64().unwrap() + 1);
             let owner = card["actor"] == u.actor;
-            if card["pending"] == true && name != "cassette_decide" && name != "cassette_edit" {
+            if matches!(
+                name,
+                "cassette_claim" | "cassette_submit" | "cassette_verify"
+            ) && a["pass"] != false
+            {
+                let blocked: bool = tx
+                    .query_one(
+                        "SELECT jsonb_array_length(data->'blocked_by')>0 FROM deck WHERE id=$1",
+                        &[&id],
+                    )
+                    .await
+                    .map_err(|_| DB)?
+                    .get(0);
+                if blocked || card["phase"].as_str().is_some_and(|p| p != "ready") {
+                    return Err("Replan or finish prerequisites before execution");
+                }
+            }
+            if card["pending"] == true
+                && !matches!(name, "cassette_decide" | "cassette_edit" | "cassette_note")
+            {
                 return Err("Waiting for a human decision");
             }
             match name {
+                "cassette_note" => {
+                    if a.get("approach").is_some() && a.get("reason").is_none() {
+                        return Err("Explain the dead end");
+                    }
+                    if a.get("approach").is_some() {
+                        let mut dead = card["dead_paths"].as_array().cloned().unwrap_or_default();
+                        dead.push(json!({"approach":a["approach"],"reason":a["reason"],"source":a["source"]}));
+                        card["dead_paths"] =
+                            json!(dead.into_iter().rev().take(8).rev().collect::<Vec<_>>());
+                    }
+                    card["note_count"] = json!(card["note_count"].as_i64().unwrap_or(0) + 1);
+                    lease = "keep";
+                }
+                "cassette_progress" if card["state"] == "claimed" && active && owner => {
+                    deck::progress(&mut card, a, false)?;
+                    lease = "keep";
+                }
+                "cassette_reopen" if card["state"] == "verified" => {
+                    deck::reset(&mut card);
+                    deck::invalidate(&tx, &key, &id, &u.actor).await?;
+                }
                 "cassette_decide"
                     if u.may_decide && card["state"] == "open" && card["pending"] == true =>
                 {
@@ -352,6 +434,7 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                     lease = "start";
                 }
                 "cassette_submit" if card["state"] == "claimed" && active && owner => {
+                    deck::progress(&mut card, a, true)?;
                     card["evidence"] = a["evidence"].clone();
                     card["sha256"] = json!(format!(
                         "{:x}",
@@ -365,16 +448,21 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                         card["verdict"] = a["verdict"].clone();
                         card["state"] = json!("verified");
                     } else {
-                        for key in ["actor", "evidence", "sha256"] {
-                            card[key] = V::Null
+                        deck::reset(&mut card);
+                        card["fail_count"] = json!(card["fail_count"].as_i64().unwrap_or(0) + 1);
+                        let fails = card["consecutive_failures"].as_i64().unwrap_or(0) + 1;
+                        card["consecutive_failures"] = json!(fails);
+                        card["last_rejection"] = a["verdict"].clone();
+                        if fails >= 3 {
+                            card["phase"] = json!("blocked")
                         }
-                        card["state"] = json!("open");
                     }
                 }
                 _ => return Err("Invalid state, lease or actor"),
             }
         }
         if name == "cassette_create" || name == "cassette_edit" {
+            deck::patch(&mut card, a)?;
             if a.get("question").is_some() {
                 let opts = a["options"]
                     .as_array()
@@ -414,7 +502,10 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                 card[k] = v.clone()
             }
         }
-        tx.execute("UPDATE cassettes SET card=$2,updated_at=clock_timestamp(),lease_until=CASE WHEN $3='start' THEN clock_timestamp()+interval '30 minutes' END WHERE id=$1",&[&id,&card,&lease]).await.map_err(|_|DB)?;
+        tx.execute("UPDATE cassettes SET card=$2,updated_at=clock_timestamp(),lease_until=CASE WHEN $3='start' THEN clock_timestamp()+interval '30 minutes' WHEN $3='keep' THEN lease_until END WHERE id=$1",&[&id,&card,&lease]).await.map_err(|_|DB)?;
+        if matches!(name, "cassette_create" | "cassette_edit") {
+            deck::validate(&tx, &key, &id, &card).await?;
+        }
         let event = json!({"action":name,"actor":u.actor,"revision":card["revision"],"arguments":a,"sha256":card["sha256"]});
         tx.execute(
             "INSERT INTO events(cassette,event) VALUES($1,$2)",
@@ -423,7 +514,7 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
         .await
         .map_err(|_| DB)?;
     }
-    let value=tx.query_opt("SELECT data || jsonb_build_object('history',(SELECT jsonb_agg(event || jsonb_build_object('at',at) ORDER BY id) FROM events WHERE cassette=c.id)) FROM cards c WHERE id=$1 AND ('*'=ANY($2::text[]) OR project=ANY($2))",&[&id,scope]).await.map_err(|_|DB)?.ok_or("Card unavailable")?.get(0);
+    let value=tx.query_opt("SELECT data || jsonb_build_object('history',(SELECT jsonb_agg(event || jsonb_build_object('at',at) ORDER BY id) FROM events WHERE cassette=c.id)) FROM deck c WHERE id=$1 AND ('*'=ANY($2::text[]) OR project=ANY($2))",&[&id,scope]).await.map_err(|_|DB)?.ok_or("Card unavailable")?.get(0);
     tx.commit().await.map_err(|_| DB)?;
     Ok(value)
 }

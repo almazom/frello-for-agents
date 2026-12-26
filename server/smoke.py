@@ -40,7 +40,7 @@ except HTTPError as e:
     assert e.code == 401
 assert rpc("READER","initialize",protocolVersion="2025-06-18")["result"]["protocolVersion"] == "2025-06-18"
 assert len(rpc("READER","tools/list")["result"]["tools"]) == 2
-assert len(rpc("WORKER","tools/list")["result"]["tools"]) == 7
+assert len(rpc("WORKER","tools/list")["result"]["tools"]) >= 7
 title = "smoke-"+str(uuid.uuid4())
 assert call("READER","create",project="smoke-a",title=title) is None
 assert call("OTHER","create",project="smoke-a",title=title) is None
@@ -68,3 +68,44 @@ assert call(worker,"verify",**verify) is None
 assert call(review,"verify",**verify)["state"]=="verified"
 print("auth, ACL, project filters, stale edit, race 1/2, proof limits, independent review OK")
 persisted(cid)
+
+def new(**fields):
+    card=call("WORKER","create",project="smoke-a",title=title,**fields)
+    assert card,fields.keys()
+    return card
+
+def change(c,op,who="WORKER",**fields):
+    return call(who,op,id=c["id"],revision=c["revision"],**fields)
+
+def finish(c):
+    claimed=change(c,"claim")
+    assert claimed
+    delivered=change(claimed,"submit",evidence="ok")
+    assert delivered
+    return change(delivered,"verify","REVIEWER",verdict="checked",**{"pass":True})
+
+epic=new(kind="epic",kill_test="stop after pilot")
+first=new(parent=epic["id"],phase="icebox",checklist=["checked"])
+second=new(parent=epic["id"],depends_on=[first["id"]])
+assert not change(first,"claim") and not change(second,"claim") and not change(epic,"claim")
+assert not change(first,"edit",depends_on=[second["id"]])
+assert not change(first,"edit",depends_on=[epic["id"]])
+other=call("OTHER","create",project="smoke-b",title=title)
+assert not change(first,"edit",depends_on=[other["id"]])
+first=change(first,"edit",phase="ready",before="before",after="after")
+first=change(first,"claim")
+assert not change(first,"submit",evidence="incomplete")
+note=change(first,"note",text="Tried A",approach="A",reason="too slow")
+assert note["lease_until"]==first["lease_until"] and note["dead_paths"][0]["approach"]=="A"
+first=change(note,"progress",completed=["checked"],tokens_used=100)
+first=change(first,"submit",evidence="ok")
+first=change(first,"verify","REVIEWER",verdict="checked",**{"pass":True})
+second=finish(second)
+epic=finish(epic)
+assert epic["state"]=="verified"
+assert change(first,"reopen",reason="change inputs")
+for item in [second,epic]:
+    updated=call("READER","get",id=item["id"])
+    assert updated["phase"]=="stale" and not updated["available"]
+    assert updated["history"][-1]["action"]=="cassette_invalidate"
+print("graph, cycles, ACL, checklist, notes, stale cascade OK")

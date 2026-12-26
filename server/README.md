@@ -52,3 +52,34 @@ supplementary text and `plan` is a list of steps. A writer explicitly given
 `choice` (one offered string) or `reply` (free text). A reply is an instruction
 to interpret, never blanket approval. The card returns to the available queue.
 No external command runs. Changing approved instructions requires a new question.
+
+## Planning a cassette
+
+Existing cards default to a ready task. Use cassette_create or cassette_edit
+with kind (intent, epic, task), phase (idea, forming, icebox, ready, cancelled),
+parent UUID, depends_on UUIDs or supersedes (traceability only). Epics require
+a kill_test. Links stay in one project. Parents wait for all non-cancelled
+children and explicit prerequisites must be verified. No auto-approval of epics.
+Use cassette_list with ready_only=true and sort by priority_score (priority
+1–5, age in days capped at 30, less 5 per failure capped at 30). Short CAS
+codes are display hints. Use full UUIDs with the API.
+
+Capture story, before, after, operator_checks, checklist, sources, tags,
+skills, preconditions, files, checks, constraints, required_caps, risk,
+points and budget_tok. List fields contain distinct strings. Checks and
+capability requirements are instructions, never commands run by the service.
+Estimates and cumulative tokens_used are self-reported, not billing limits.
+
+cassette_note adds text and optional source, approach and reason. History
+retains every note. The latest eight failed approaches appear in dead_paths.
+Use cassette_progress with completed (all checked labels so far) and optional
+cumulative tokens_used. It preserves the lease. Send all labels before or
+with cassette_submit. Independent review remains mandatory. Three consecutive
+rejections block claims until explicit replanning via edit with phase=ready.
+cassette_reopen requires a reason. It marks downstream work in progress,
+submitted or verified as stale, releases leases and preserves history. Replan
+with phase=ready once inputs are reviewed. An existing human decision requires
+a new question when editing instructions.
+
+For a disposable deployment, PGPORT defaults to 5432 and FRELLO_LISTEN to
+0.0.0.0:8080. Smoke tests create additional fixtures in both test projects.
