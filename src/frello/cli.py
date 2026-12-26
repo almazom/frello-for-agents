@@ -14,11 +14,12 @@ from . import __version__
 from .cas import CASStore
 from .db import FrelloDB, now_ms
 from .errors import FrelloError
-from .hooks import flush_outbox, is_repo_trusted, load_config, trust_repo
+from .hooks import distill_and_gc_intent, flush_outbox, is_repo_trusted, load_config, trust_repo
 from .inbox import answer_human, ask_human, seed_intent
 from .ir import parse_jsonl_lines
 from .leases import claim_node, heartbeat_node, next_tasks, submit_node, verify_node, yield_node
 from .planner import execute_ir_commands, record_dead_path
+from .verifier import AutoVerifier
 
 AGENTS_SNIPPET = """Task tracking uses `frello` (no human board).
 1. Run `frello next --caps <your_caps>` to find ready work.
@@ -158,6 +159,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_seed.add_argument("--actor")
     p_seed.add_argument("--constraints", default="")
     p_seed.add_argument("--budget", type=int, default=50000)
+    p_seed.add_argument("--task", action="store_true", help="Create a ready task directly")
 
     p_next = sub.add_parser("next", parents=[common])
     p_next.add_argument("--actor")
@@ -200,8 +202,19 @@ def build_parser() -> argparse.ArgumentParser:
     grp = p_ver.add_mutually_exclusive_group(required=True)
     grp.add_argument("--pass", dest="passed", action="store_true")
     grp.add_argument("--fail", dest="passed", action="store_false")
+    grp.add_argument("--auto", action="store_true", help="Run sandboxed AutoVerifier")
     p_ver.add_argument("--reason", default="")
     p_ver.add_argument("--submit-seq", type=int)
+
+    p_cap = sub.add_parser("capsule", parents=[common])
+    p_cap.add_argument("node_id")
+    p_cap.add_argument("--max-tok", type=int, default=250)
+
+    p_stat = sub.add_parser("status", parents=[common])
+    p_stat.add_argument("intent_id", nargs="?")
+
+    p_gc = sub.add_parser("gc", parents=[common])
+    p_gc.add_argument("intent_id")
 
     p_dead = sub.add_parser("dead", parents=[common])
     p_dead.add_argument("node_id")
@@ -264,8 +277,15 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.cmd == "seed":
                 text = sys.stdin.read().strip() if args.text == "-" else args.text
-                nid, sim = seed_intent(db, text, _actor(args.actor), args.constraints, args.budget)
-                print(json.dumps({"id": nid, "similar": sim}) if args.json else f"{nid}" + (f" similar={','.join(sim)}" if sim else ""))
+                if args.task:
+                    seq_num = db.next_seq("node_seq")
+                    tid = f"t{seq_num}"
+                    db.create_node(tid, "task", text, predicate='judge("verified")', constraints=args.constraints, budget_tok=args.budget)
+                    st = db.recompute_node(tid)
+                    print(json.dumps({"id": tid, "state": st}) if args.json else tid)
+                else:
+                    nid, sim = seed_intent(db, text, _actor(args.actor), args.constraints, args.budget)
+                    print(json.dumps({"id": nid, "similar": sim}) if args.json else f"{nid}" + (f" similar={','.join(sim)}" if sim else ""))
                 return 0
 
             if args.cmd == "next":
@@ -314,10 +334,45 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             if args.cmd == "ver":
-                verdict = "pass" if args.passed else "fail"
-                st = verify_node(db, args.node_id, _actor(args.actor), verdict, args.reason, args.submit_seq)
+                if args.auto:
+                    cfg = load_config(fdir)
+                    if not cfg["core"].get("allow_autoverify", False) or not is_repo_trusted(fdir):
+                        raise FrelloError("ERR_DSL_SYNTAX", "autoverify disabled or repo untrusted", "set allow_autoverify=true and run `frello trust`")
+                    av = AutoVerifier(
+                        fdir.parent,
+                        allowed_cmds=cfg.get("autoverify", {}).get("allowed_cmds", []),
+                        timeout_sec=int(cfg["core"].get("autoverify_timeout_sec", 60)),
+                    )
+                    st = av.run_and_verify(db, cas, args.node_id)
+                else:
+                    verdict = "pass" if args.passed else "fail"
+                    st = verify_node(db, args.node_id, _actor(args.actor), verdict, args.reason, args.submit_seq)
                 if not args.quiet:
                     print(json.dumps({"node_id": args.node_id, "state": st}) if args.json else f"{args.node_id} -> {st}")
+                return 0
+
+            if args.cmd == "capsule":
+                cap = db.build_capsule(args.node_id, max_tokens=args.max_tok)
+                print(json.dumps({"node_id": args.node_id, "capsule": cap}) if args.json else cap)
+                return 0
+
+            if args.cmd == "status":
+                rows = db.conn.execute(
+                    "SELECT computed_state, COUNT(*) AS cnt, COALESCE(SUM(tokens_used), 0) AS tok FROM nodes GROUP BY computed_state;"
+                ).fetchall()
+                counts = {r["computed_state"]: int(r["cnt"]) for r in rows}
+                tok = sum(int(r["tok"]) for r in rows)
+                if args.json:
+                    print(json.dumps({"counts": counts, "tokens_used": tok}))
+                else:
+                    parts = " ".join(f"{k}={v}" for k, v in sorted(counts.items()))
+                    print(f"{parts} tokens_used={tok}")
+                return 0
+
+            if args.cmd == "gc":
+                lesson = distill_and_gc_intent(db, fdir, args.intent_id)
+                if not args.quiet:
+                    print(json.dumps({"lesson": str(lesson)}) if args.json else f"distilled -> {lesson}")
                 return 0
 
             if args.cmd == "dead":
@@ -371,6 +426,12 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
         finally:
             db.close()
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            err = FrelloError("ERR_NOT_INITIALIZED", "database not initialized")
+            print(err.to_json() if args.json else err.to_dsl(), file=sys.stderr)
+            return err.exit_code
+        raise
     except FrelloError as exc:
         print(exc.to_json() if args.json else exc.to_dsl(), file=sys.stderr)
         return exc.exit_code

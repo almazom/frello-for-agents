@@ -78,6 +78,8 @@ class CASStore:
     def put_file(self, db: FrelloDB, file_path: Path, cur_ms: int | None = None) -> str:
         if file_path.is_symlink():
             raise FrelloError("ERR_PATH_OUTSIDE_REPO", f"symlink rejected: {file_path}")
+        if not file_path.exists():
+            raise FrelloError("ERR_FILE_NOT_FOUND", f"missing file: {file_path}")
         resolved = file_path.resolve()
         try:
             resolved.relative_to(self.repo_root)

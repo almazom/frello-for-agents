@@ -67,6 +67,24 @@ class AutoVerifier:
             tail = out_bytes.decode("utf-8", errors="replace")[-200:]
             return ok, f"rc={proc.returncode} tail={tail!r}"
 
+        if check.kind == "diff":
+            proc = subprocess.run(
+                ["git", "diff", "--numstat"],
+                cwd=str(self.repo_root),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 0:
+                return False, "git diff failed"
+            total_lines = 0
+            for line in proc.stdout.splitlines():
+                parts = line.split("\t")
+                if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                    total_lines += int(parts[0]) + int(parts[1])
+            ok = total_lines < check.max_lines
+            return ok, f"diff_lines={total_lines} max={check.max_lines}"
+
         return False, f"manual verification required for {check.kind}"
 
     def run_and_verify(self, db: FrelloDB, cas: CASStore, node_id: str) -> str:

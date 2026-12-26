@@ -71,6 +71,26 @@ def record_dead_path(
         {"args": {"approach": approach, "reason": reason, "evidence_sha": evidence_sha, "domain_tags": tags}},
         t,
     )
+    import json as _json
+    import uuid as _uuid
+    did = str(_uuid.uuid4())
+    payload = _json.dumps(
+        {
+            "schema_ver": 1,
+            "delivery_id": did,
+            "event": "on_dead_path",
+            "intent_id": node_id,
+            "pulse_lines": [f"[DEAD {node_id}] {approach} -> {reason}"],
+            "dsl_summary": f"X:dead({approach} -> {reason})",
+            "dead_paths": [{"node_id": node_id, "approach": approach, "reason": reason}],
+            "artifacts": [],
+        },
+        ensure_ascii=False,
+    )
+    db.conn.execute(
+        "INSERT INTO outbox(delivery_id, hook_event, payload, status, attempts, next_retry_at, created_at) VALUES (?, 'on_dead_path', ?, 'pending', 0, ?, ?);",
+        (did, payload, t, t),
+    )
 
 
 def execute_ir_commands(

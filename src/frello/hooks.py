@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import signal
 import subprocess
 import time
@@ -121,8 +122,9 @@ def flush_outbox(db: FrelloDB, frello_dir: Path, cur_ms: int | None = None) -> d
         last_err = ""
         for cmd_str in cmds:
             t0 = time.monotonic()
+            argv = shlex.split(cmd_str)
             proc = subprocess.Popen(
-                [cmd_str],
+                argv,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

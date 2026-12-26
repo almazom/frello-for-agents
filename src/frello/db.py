@@ -241,15 +241,18 @@ class FrelloDB:
             "constraints": constraints,
         })
         t = ts if ts is not None else now_ms()
-        self.conn.execute(
-            """
-            INSERT INTO nodes(
-                id, kind, goal, predicate, kill_test, constraints, tags,
-                budget_tok, risk, required_caps, computed_state, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'forming', ?, ?);
-            """,
-            (node_id, kind, goal, predicate, kill_test, constraints, tags, budget_tok, risk, required_caps, t, t),
-        )
+        try:
+            self.conn.execute(
+                """
+                INSERT INTO nodes(
+                    id, kind, goal, predicate, kill_test, constraints, tags,
+                    budget_tok, risk, required_caps, computed_state, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'forming', ?, ?);
+                """,
+                (node_id, kind, goal, predicate, kill_test, constraints, tags, budget_tok, risk, required_caps, t, t),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise FrelloError("ERR_DUPLICATE_NODE", f"id={node_id}") from exc
         self.conn.execute(
             "INSERT INTO nodes_fts(id, goal, constraints, tags) VALUES (?, ?, ?, ?);",
             (node_id, goal, constraints, tags),
@@ -419,7 +422,26 @@ class FrelloDB:
         if unsealed_dep:
             return "blocked"
 
-        # 8. goal + predicate -> ready (for task/scout/epic/intent)
+        # 7.5. Auto-seal parent epic/intent when it has children and all children are sealed
+        if node["kind"] in ("epic", "intent"):
+            child_stats = self.conn.execute(
+                """
+                SELECT COUNT(*) AS total,
+                       SUM(CASE WHEN c.computed_state = 'sealed' THEN 1 ELSE 0 END) AS sealed_cnt
+                FROM edges e
+                JOIN nodes c ON c.id = e.src_id
+                WHERE e.dst_id = ? AND e.rel = 'parent';
+                """,
+                (nid,),
+            ).fetchone()
+            total_ch = int(child_stats["total"] or 0)
+            sealed_ch = int(child_stats["sealed_cnt"] or 0)
+            if total_ch > 0 and sealed_ch == total_ch:
+                return "sealed"
+            if total_ch == 0 and not node["predicate"]:
+                return "forming"
+
+        # 8. goal + predicate -> ready (for task/scout, or epic/intent with children/predicate)
         if node["goal"] and (node["predicate"] or node["kind"] in ("epic", "intent")):
             return "ready"
 
@@ -524,7 +546,7 @@ class FrelloDB:
             (node_id,),
         ).fetchall()
         if len(dead_rows) < 3 and row["tags"]:
-            terms = " OR ".join(t.strip() for t in row["tags"].split(",") if t.strip())
+            terms = " OR ".join(f'"{t.strip().replace(chr(34), chr(34)*2)}"' for t in row["tags"].split(",") if t.strip())
             if terms:
                 fts_rows = self.conn.execute(
                     "SELECT approach, failure_reason, evidence_sha FROM dead_paths_fts WHERE dead_paths_fts MATCH ? LIMIT 3;",
@@ -636,10 +658,27 @@ class FrelloDB:
                                 (ihash, nid),
                             )
                 elif op == "dead":
+                    tags = args.get("domain_tags", "")
                     self.conn.execute(
                         "INSERT OR IGNORE INTO dead_paths(node_id, domain_tags, approach, failure_reason, evidence_sha, created_at) VALUES (?, ?, ?, ?, ?, ?);",
-                        (nid, args.get("domain_tags", ""), args["approach"], args["reason"], args.get("evidence_sha", ""), ts),
+                        (nid, tags, args["approach"], args["reason"], args.get("evidence_sha", ""), ts),
                     )
+                    self.conn.execute(
+                        "INSERT INTO dead_paths_fts(domain_tags, approach, failure_reason) VALUES (?, ?, ?);",
+                        (tags, args["approach"], args["reason"]),
+                    )
+                elif op == "human_choice":
+                    self.create_node(
+                        nid,
+                        "question",
+                        args.get("question_text", nid),
+                        predicate='judge("human_answered")',
+                        constraints=args.get("options", ""),
+                        tags=args.get("category", ""),
+                        ts=ts,
+                    )
+                    if args.get("parent_task_id"):
+                        self.add_edge(args["parent_task_id"], nid, "depends_on", ts=ts)
                 elif op == "supersede":
                     new_id = args["new_id"]
                     self.create_node(new_id, args.get("kind", "task"), args["goal"], args.get("predicate", ""), ts=ts)

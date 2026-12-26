@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 96" width="340" height="96" role="img" aria-label="frello">
-  <rect width="340" height="96" fill="#F7F4ED"/>
-  <path d="M 34 74 L 34 36 C 34 26 42 22 52 24" fill="none" stroke="#181816" stroke-width="6.5" stroke-linecap="round"/>
-  <line x1="24" y1="48" x2="43" y2="48" stroke="#181816" stroke-width="6.5" stroke-linecap="round"/>
-  <rect x="53" y="42" width="12" height="12" transform="rotate(45 59 48)" fill="#B83A24"/>
-  <text x="88" y="62" fill="#181816" font-family="'Helvetica Neue', 'Liberation Sans', sans-serif" font-size="46" font-weight="600" letter-spacing="-0.8">frello</text>
-</svg>

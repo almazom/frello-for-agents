@@ -363,6 +363,41 @@ def verify_node(
             ).fetchall()
             for dep_row in dependents:
                 db.recompute_node(dep_row[0], cur_ms=t)
+            db.stale_cascade(node_id, actor_id=actor_id, cur_ms=t)
+            # Propagate upward to parent epic/intent (auto-seal when all children sealed)
+            cur_id = node_id
+            for _ in range(5):
+                prow = db.conn.execute(
+                    "SELECT dst_id FROM edges WHERE src_id = ? AND rel = 'parent' LIMIT 1;",
+                    (cur_id,),
+                ).fetchone()
+                if prow is None:
+                    break
+                pid = prow[0]
+                p_state = db.recompute_node(pid, cur_ms=t)
+                if p_state == "sealed":
+                    pnode = db.conn.execute("SELECT kind, goal FROM nodes WHERE id = ?;", (pid,)).fetchone()
+                    if pnode and pnode["kind"] == "intent":
+                        import json as _json
+                        import uuid as _uuid
+                        payload = _json.dumps(
+                            {
+                                "schema_ver": 1,
+                                "delivery_id": str(_uuid.uuid4()),
+                                "event": "on_intent_sealed",
+                                "intent_id": pid,
+                                "pulse_lines": [f"[INTENT {pid}] Sealed: {pnode['goal']}"],
+                                "dsl_summary": f"I:{pid} S:sealed G:{pnode['goal']}",
+                                "dead_paths": [],
+                                "artifacts": [],
+                            },
+                            ensure_ascii=False,
+                        )
+                        db.conn.execute(
+                            "INSERT INTO outbox(delivery_id, hook_event, payload, status, attempts, next_retry_at, created_at) VALUES (?, 'on_intent_sealed', ?, 'pending', 0, ?, ?);",
+                            (str(_uuid.uuid4()), payload, t, t),
+                        )
+                cur_id = pid
         db.refresh_1hop_ancestors(node_id, cur_ms=t)
         db.conn.execute("COMMIT;")
         return new_state

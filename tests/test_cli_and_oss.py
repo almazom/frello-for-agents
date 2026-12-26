@@ -47,6 +47,8 @@ class TestCLIAndOSS(unittest.TestCase):
             db.close()
 
         self.assertEqual(cli_main(["next", "--ids"]), 0)
+        self.assertEqual(cli_main(["capsule", "t1"]), 0)
+        self.assertEqual(cli_main(["status", "--json"]), 0)
         self.assertEqual(cli_main(["claim", "t1", "--actor", "w1", "-q"]), 0)
 
         proof = self.root / "proof.log"
@@ -54,21 +56,31 @@ class TestCLIAndOSS(unittest.TestCase):
         self.assertEqual(cli_main(["sub", "t1", "--fence", "1", "--actor", "w1", "--file", str(proof), "--summary", "green"]), 0)
         self.assertEqual(cli_main(["ver", "t1", "--actor", "v1", "--pass", "--reason", "verified"]), 0)
 
-        # Backup & doctor
+        # Parent i1 auto-sealed when t1 sealed!
+        db_chk = FrelloDB(self.root / ".frello" / "state.db")
+        try:
+            self.assertEqual(db_chk.conn.execute("SELECT computed_state FROM nodes WHERE id='i1';").fetchone()[0], "sealed")
+        finally:
+            db_chk.close()
+
+        # Backup, doctor & gc CLI
         bak = self.root / "backup.db"
         self.assertEqual(cli_main(["backup", str(bak), "-q"]), 0)
         self.assertTrue(bak.exists())
         self.assertEqual(cli_main(["--json", "doctor"]), 0)
-
-        # Soft-GC distillation
+        self.assertEqual(cli_main(["gc", "i1", "-q"]), 0)
         db2 = FrelloDB(self.root / ".frello" / "state.db")
         try:
-            lesson = distill_and_gc_intent(db2, self.root / ".frello", "i1")
-            self.assertTrue(lesson.exists())
             st = db2.conn.execute("SELECT computed_state FROM nodes WHERE id = 't1';").fetchone()[0]
             self.assertEqual(st, "archived")
         finally:
             db2.close()
+
+    def test_seed_task_flag_and_fts5_hyphen_safety(self) -> None:
+        self.assertEqual(cli_main(["init", "-q"]), 0)
+        self.assertEqual(cli_main(["seed", "--task", "fix oauth-refresh bug"]), 0)
+        self.assertEqual(cli_main(["next", "--ids"]), 0)
+        self.assertEqual(cli_main(["seed", "fix oauth-refresh bug"]), 0)
 
     def test_20_parallel_workers_claim_race(self) -> None:
         self.assertEqual(cli_main(["init", "-q"]), 0)

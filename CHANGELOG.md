@@ -1,5 +1,27 @@
 # Changelog — frello
 
+## 0.1.1 (2026-12-26) — P0 hardening, auto-seal & reproducible benchmarks
+
+**Channel:** stable · **Tag:** `v0.1.1`
+
+### Простым языком
+Исправили все 10 критических замечаний после аудита репозитория: установка теперь работает одной командой из GitHub, `Quickstart` запускается с первого раза без пустой очереди, эпики и интенты сами закрываются после завершения всех подзадач, а из репозитория убран лишний черновой мусор.
+
+### Технически
+- **DB & State Machine (`db.py`, `leases.py`, `errors.py`):** авто-закрытие `epic`/`intent` в `sealed` при закрытии всех дочерних узлов, экранирование терминов `FTS5` от дефисов, транзакционный `stale_cascade` при `verify:pass`, добавлены `ERR_NOT_INITIALIZED`, `ERR_FILE_NOT_FOUND`, `ERR_DUPLICATE_NODE`.
+- **CLI & Verifier (`cli.py`, `verifier.py`, `hooks.py`, `inbox.py`):** добавлены `frello capsule`, `frello status`, `frello gc`, `frello ver --auto`, `frello seed --task`, поддержка `diff<NL` в `AutoVerifier`, `shlex.split` для хуков, `on_dead_path` в `outbox` и английский текст пульса.
+- **Benchmarks & Clean Repo (`benchmarks/suite.py`, `README.md`):** полностью воспроизводимые замеры без внешних ключей (17.0× экономии токенов на 25-задачном графе), удалены неиспользуемые черновики картинок.
+
+### Проверка
+- [x] `python3 -m unittest discover -s tests -v` — 21/21 OK
+- [x] `python3 benchmarks/suite.py` — 6.0× (3-task), 17.0× (25-task), 1.8× (single read)
+- [x] Живой dogfooding всех 5 P0-задач пройден внутри самого `frello`
+
+### Известные ограничения
+- `frello mcp` (zero-dep JSON-RPC 2.0) и гонка стратегий `hypothesis` остаются в плане на **v0.2.0**.
+
+---
+
 ## 0.1.0 (2026-12-26) — initial public release
 
 **Channel:** stable (initial OSS release) · **Tag:** `v0.1.0`

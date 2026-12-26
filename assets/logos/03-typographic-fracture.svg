@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 84" width="340" height="84" role="img" aria-label="frello">
-  <rect width="340" height="84" fill="#FFFFFF"/>
-  <rect x="0" y="12" width="4" height="60" fill="#c93824"/>
-  <rect x="16" y="12" width="48" height="60" fill="#111111"/>
-  <path d="M34,72 L34,46 L24,46 L24,38 L34,38 L34,20 L56,20 L56,28 L44,28 L44,38 L54,38 L54,46 L44,46 L44,72 Z" fill="#FFFFFF"/>
-  <line x1="72" y1="12" x2="210" y2="12" stroke="#111111" stroke-width="1"/>
-  <text x="72" y="62" fill="#111111" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="48" font-weight="500" letter-spacing="0.04em">rello</text>
-</svg>

@@ -1,0 +1,18 @@
+[core]
+allow_autoverify = false
+autoverify_timeout_sec = 60
+max_capsule_tokens = 250
+default_lease_sec = 900
+hook_timeout_sec = 10
+
+[autoverify]
+allowed_cmds = []
+
+[cas]
+max_artifact_bytes = 10485760
+max_total_bytes = 524288000
+
+[hooks]
+on_intent_sealed = []
+on_human_choice = []
+on_dead_path = []

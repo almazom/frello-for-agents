@@ -24,11 +24,11 @@ def format_pulse(
 ) -> list[str]:
     """Strictly <= 3 lines outbound pulse for the human."""
     tok_k = tokens_used // 1000
-    line1 = f"[INTENT {intent_id}] Выполнено {done_epics}/{total_epics} эпиков (потрачено {tok_k}k tok)."
+    line1 = f"[INTENT {intent_id}] {done_epics}/{total_epics} epics sealed ({tok_k}k tok)."
     if question_id is None:
         return [line1]
     line2 = f"[BLOCKED {question_id}] {question_text} ({options})"
-    line3 = f"[ACTION] Ответь: frello answer {question_id} <choice>"
+    line3 = f"[ACTION] Reply: frello answer {question_id} <choice>"
     return [line1, line2, line3]
 
 
@@ -44,11 +44,11 @@ def seed_intent(
     validate_field_limits({"goal": goal, "constraints": constraints})
     t = cur_ms if cur_ms is not None else now_ms()
 
-    # Check FTS5 for similar active intents
+    # Check FTS5 for similar active intents (quote each token safely for FTS5)
     words = [w for w in re.findall(r"[a-zA-Zа-яА-Я0-9_]{3,}", goal)][:5]
     similar: list[str] = []
     if words:
-        query = " OR ".join(words)
+        query = " OR ".join(f'"{w}"' for w in words)
         rows = db.conn.execute(
             """
             SELECT n.id FROM nodes_fts f
@@ -110,7 +110,7 @@ def ask_human(
             actor_id,
             "planner",
             "human_choice",
-            {"args": {"parent_task_id": parent_task_id, "category": category, "options": options}},
+            {"args": {"parent_task_id": parent_task_id, "category": category, "options": options, "question_text": question_text}},
             t,
         )
         db.recompute_node(qid, cur_ms=t)

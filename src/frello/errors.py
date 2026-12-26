@@ -23,8 +23,11 @@ ERROR_REGISTRY: dict[str, ErrorSpec] = {
     "ERR_CYCLE_DETECTED": ErrorSpec("ERR_CYCLE_DETECTED", 1, "remove cyclic dependency"),
     "ERR_MISSING_KILL_TEST": ErrorSpec("ERR_MISSING_KILL_TEST", 1, "set --kill-test on epic"),
     "ERR_ASK_NEEDS_CATEGORY": ErrorSpec("ERR_ASK_NEEDS_CATEGORY", 1, "use --cat taste|money|irreversible"),
-    "ERR_CAS_QUOTA_EXCEEDED": ErrorSpec("ERR_CAS_QUOTA_EXCEEDED", 1, "run `frello gc` or prune blobs"),
+    "ERR_CAS_QUOTA_EXCEEDED": ErrorSpec("ERR_CAS_QUOTA_EXCEEDED", 1, "run `frello gc <intent_id>` or prune blobs"),
     "ERR_PATH_OUTSIDE_REPO": ErrorSpec("ERR_PATH_OUTSIDE_REPO", 1, "use regular file inside repo root"),
+    "ERR_NOT_INITIALIZED": ErrorSpec("ERR_NOT_INITIALIZED", 1, "run `frello init` first"),
+    "ERR_FILE_NOT_FOUND": ErrorSpec("ERR_FILE_NOT_FOUND", 1, "check --file path exists"),
+    "ERR_DUPLICATE_NODE": ErrorSpec("ERR_DUPLICATE_NODE", 1, "use a unique node id"),
 }
 
 
