@@ -10,6 +10,8 @@ import signal
 import subprocess as sp
 import sys
 import threading
+import time
+from urllib.parse import urlencode
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 base = Path(__file__).resolve().parent
@@ -19,6 +21,8 @@ origin = 'http://127.0.0.1:%s' % config['port']
 lock = threading.Lock()
 proc = None
 tokens = {}
+from desktop import Desktop
+desktop = Desktop(config)
 
 
 def stop():
@@ -85,7 +89,7 @@ def rpc(role, msg):
 
 
 def call(name,args):
-    result = rpc('owner-write' if name == 'decide' else 'owner-read',
+    result = rpc('owner-write' if name in ('create','decide') else 'owner-read',
                  dict(jsonrpc='2.0',id=1,method='tools/call',
                       params=dict(name='cassette_'+name,arguments=args)))
     if 'error' in result or result['result'].get('isError'):
@@ -101,13 +105,39 @@ def api(req):
             page = call('list',args)
             items.extend(page['items'])
             if not page.get('next'):
-                return {'items':items,'project':config['project']}
+                return {'items':items,'project':config['project'],'projects':{k:v['title'] for k,v in desktop.projects.items()}}
             args['after'] = page['next']
+    if req['op']=='threads':
+        return desktop.threads(req['project'])
+    if req['op']=='create':
+        if req['project'] not in desktop.projects:
+            raise ValueError()
+        args = {k:req[k] for k in ('project','title','human','acceptance','agent') if k in req}
+        if req.get('thread'):
+            target = next((t for t in desktop.threads(req['project']) if t['id']==req['thread']),None)
+            if not target:
+                raise ValueError()
+            args['threads']=[target['link']]
+        return api(dict(op='get',id=call('create',args)['id']))
     if req['op']=='get':
-        return call('get',{'id':req['id']})
+        card = call('get',{'id':req['id']})
+        try:
+            card['linked']=desktop.linked(card) if card.get('threads') else []
+        except Exception:
+            card['linked']=[]
+        return card
     if req['op']=='decide':
-        return call('decide',{k:req[k] for k in ('id','revision','choice','reply') if k in req})
+        return desktop.decide(req,call)
     raise ValueError()
+
+
+def counter():
+    while True:
+        try:
+            desktop.update_count(api({'op':'list'})['items'])
+        except Exception:
+            print('Sidebar count unavailable',file=sys.stderr)
+        threading.Event().wait(45)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -161,6 +191,33 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     signal.signal(signal.SIGTERM,lambda *_:sys.exit(0))
+    if len(sys.argv)==3 and sys.argv[1]=='here':
+        key=sys.argv[2]
+        if key not in desktop.projects:
+            sys.exit('Unknown project')
+        query={'project':key}
+        tid=os.environ.get('T3CODE_THREAD_ID')
+        if tid:
+            query['thread']=tid
+        # The panel may already be running for a different T3 project.
+        for attempt in range(25):
+            try:
+                conn=http.client.HTTPConnection('127.0.0.1',config['port'],timeout=2)
+                conn.request('GET','/health')
+                if json.load(conn.getresponse()).get('service')!='frello-panel':
+                    sys.exit('Unexpected service')
+                break
+            except ConnectionRefusedError:
+                if not attempt:
+                    sp.Popen([sys.executable,'-B',str(base/'bridge.py'),'panel'],
+                             start_new_session=True,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+                time.sleep(.15)
+        else:
+            sys.exit('Panel unavailable')
+        url=origin+'/#'+urlencode(query)
+        print(url,flush=True)
+        desktop.cli('browser','open',url)
+        return
     if sys.argv[1:]==['panel']:
         try:
             server=ThreadingHTTPServer(('127.0.0.1',config['port']),Handler)
@@ -170,6 +227,7 @@ def main():
             if json.load(conn.getresponse()).get('service')=='frello-panel':
                 return
             raise
+        threading.Thread(target=counter,daemon=True).start()
         print(origin,flush=True)
         with server:
             server.serve_forever()

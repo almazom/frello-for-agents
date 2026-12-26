@@ -17,6 +17,14 @@ details{border-bottom:1px solid var(--line)}details[open] summary>svg{transform:
 .code{max-width:68%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.crumb button{max-width:62%}
 .mini{font-size:11px;color:var(--low);margin:8px 0}.empty{padding:35px 0;text-align:center;color:var(--low)}
 textarea{margin-top:12px}a{color:var(--green)}.badge{white-space:nowrap}
+
+#new{white-space:nowrap;color:var(--green);font-weight:600}
+#scope{max-width:35%}
+form label,.route{display:block;color:var(--low);font-size:12px;margin:14px 0}
+form input,form select,form textarea,.route select{width:100%;max-width:none;padding:10px;margin:5px 0;border:1px solid var(--line);border-radius:8px;color:var(--fg);background:var(--bg);cursor:auto}
+form textarea{min-height:74px;resize:vertical}
+form :focus-visible{outline:2px solid var(--green)}
+.thread{display:block;padding:8px 0;text-decoration:underline;color:var(--green)}
 </style><aside><div class="bar"><button id="home"><b>Кассеты</b></button>
-<select id="scope" aria-label="Проект"></select><button id="refresh" aria-label="Обновить" title="Обновить">↻</button></div>
+<button id="new">+ Кассета</button><select id="scope" aria-label="Проект"></select><button id="refresh" aria-label="Обновить" title="Обновить">↻</button></div>
 <div role="status" id="msg"></div><div class="body" id="body">Получаю кассеты…</div><div id="foot" class="foot"></div></aside><script src="/app.js"></script></html>

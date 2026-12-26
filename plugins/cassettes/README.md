@@ -14,12 +14,30 @@ Configure `~/.config/frello/t3.json` with these non-secret settings:
 
 Run `python3 -B plugins/cassettes/bridge.py panel`. Set the action's
 auto-open Preview URL to http://127.0.0.1:PORT/#project=KEY or use #all.
-The desktop helper reads the token in memory and only exposes list, get
+The desktop helper reads the token in memory and also exposes create, list, get
 and decide. Other processes running as your OS user are in the same trust
 boundary. Never forward this listener, grant it to untrusted agents or use
 it as a shared service. Agent MCP connections require separate scoped tokens.
 Stop the foreground action to close its tunnel.
 
 History is reconstructed from the card event log. A decision releases a
-pending question to the queue. It does not send chat messages or start a run.
+pending question to the queue. An eligible linked thread can receive a continuation.
 Reload a stale card before deciding again.
+
+## Desktop actions
+
+The panel uses a private local configuration with a projects map keyed by
+Frello project (each entry contains id and title), a dedicated pinned project
+ID in hub, the T3 executable path in cli and its data directory in baseDir.
+The dedicated project's title is updated every 45 seconds when the pending
+count changes while the panel runs. Keep hub separate from working projects.
+The project action runs bridge.py panel. The thread action runs
+`python3 -B bridge.py here PROJECT_KEY` and uses T3CODE_THREAD_ID to open
+the latest matching cassette, falling back to the project when unavailable.
+Only local threads returned by the configured T3 CLI can be linked on creation.
+Selecting an option can queue a continuation in an eligible linked thread.
+Free text only saves the answer. A failed or ambiguous send is never retried
+automatically. Check the thread before a manual retry. Revisions protect
+against duplicate decisions. Local T3 and Frello do not share a transaction.
+
+Run `python3 -B -m unittest test_desktop` from this directory.
