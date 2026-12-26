@@ -117,6 +117,14 @@ frello status
 
 ---
 
+### Plugins
+
+The core stays a tiny single binary. Harness integrations live as standalone plugins under [`plugins/`](plugins/README.md).
+
+- **[`dsh-frello`](plugins/dsh-frello/README.md)** — first official plugin, built for **DeepSeek Harness (DSH)**. Adds a hardened local HTTP seam (`/dsh-frello/v1/*`) with auth gating, strict directory allowlist, and `execFile` isolation.
+
+---
+
 ### Go deeper
 
 - [Architecture & SQLite](docs/architecture.md)

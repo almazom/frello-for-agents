@@ -115,6 +115,14 @@ frello status
 
 ---
 
+### 插件生态
+
+核心保持为精简的单文件二进制。各运行框架（harness）的原生集成以独立插件形式维护在 [`plugins/zh/`](plugins/zh/README.md)。
+
+- **[`dsh-frello`](plugins/dsh-frello/README.md)** — 首个官方插件，专为 **DeepSeek Harness (DSH)** 打造。提供受保护的本地 HTTP 接口（`/dsh-frello/v1/*`），内置鉴权网关、严格路径白名单与 `execFile` 隔离。
+
+---
+
 ### 深入了解
 
 - [架构与 SQLite](docs/zh/architecture.md)

@@ -115,6 +115,14 @@ frello status
 
 ---
 
+### Плагины
+
+Ядро остаётся крошечным однофайловым бинарём. Интеграции с харнесами живут отдельными плагинами в [`plugins/ru/`](plugins/ru/README.md).
+
+- **[`dsh-frello`](plugins/dsh-frello/README.md)** — первый официальный плагин, для **DeepSeek Harness (DSH)**. Поднимает защищённый локальный HTTP-контур (`/dsh-frello/v1/*`) с auth-гейтом, строгим allowlist директорий и изоляцией `execFile`.
+
+---
+
 ### Подробнее
 
 - [Архитектура и SQLite](docs/ru/architecture.md)

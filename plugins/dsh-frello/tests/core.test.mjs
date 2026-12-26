@@ -7,7 +7,7 @@ import test from 'node:test'
 
 import { buildFrelloArgs, createFrelloCore, resolveAllowedDir, validateNodeId } from '../core.mjs'
 
-const FRELLO_BIN = 'frello'
+const FRELLO_BIN = process.env.FRELLO_BIN || 'frello'
 
 test('buildFrelloArgs always places --dir after subcommand', () => {
   const args = buildFrelloArgs('seed', ['Hello', '--task'], '/tmp/demo/.frello')
