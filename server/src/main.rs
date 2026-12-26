@@ -20,6 +20,8 @@ struct Identity {
     read_only: bool,
     #[serde(default)]
     may_decide: bool,
+    #[serde(default)]
+    auto_scope: bool,
     token: String,
 }
 #[derive(Clone)]
@@ -163,6 +165,34 @@ async fn rpc(State(app): State<App>, headers: HeaderMap, Json(req): Json<V>) -> 
         .and_then(|t| app.users.iter().find(|u| u.token == t))
     else {
         return StatusCode::UNAUTHORIZED.into_response();
+    };
+    // A trusted desktop adapter may provision only its own namespace.
+    // Fixed credentials never accept an override of the server-side ACL.
+    let scoped;
+    let user = if user.auto_scope {
+        let Some(key) = headers
+            .get("x-workspace-id")
+            .and_then(|v| v.to_str().ok())
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 64
+                    && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            })
+        else {
+            return StatusCode::FORBIDDEN.into_response();
+        };
+        let project = format!("auto-{}-{key}", user.actor);
+        scoped = Identity {
+            actor: project.clone(),
+            projects: vec![project],
+            read_only: false,
+            may_decide: false,
+            auto_scope: false,
+            token: String::new(),
+        };
+        &scoped
+    } else {
+        user
     };
     let id = &req["id"];
     let error = |code: i32, message: &str| {
