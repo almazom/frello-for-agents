@@ -1,4 +1,5 @@
 mod deck;
+mod review;
 use axum::{
     extract::{DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode},
@@ -77,6 +78,7 @@ async fn main() {
         .batch_execute(include_str!("schema.sql"))
         .await
         .unwrap();
+    review::start(db.clone());
     let app = Router::new()
         .route("/mcp", post(rpc))
         .route("/ready", get(ready))
@@ -521,7 +523,7 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                 card[k] = v.clone()
             }
         }
-        tx.execute("UPDATE cassettes SET card=$2,updated_at=clock_timestamp(),lease_until=CASE WHEN $3='start' THEN clock_timestamp()+interval '30 minutes' WHEN $3='keep' THEN lease_until END WHERE id=$1",&[&id,&card,&lease]).await.map_err(|_|DB)?;
+        tx.execute("UPDATE cassettes SET card=$2,review_after=NULL,updated_at=clock_timestamp(),lease_until=CASE WHEN $3='start' THEN clock_timestamp()+interval '30 minutes' WHEN $3='keep' THEN lease_until END WHERE id=$1",&[&id,&card,&lease]).await.map_err(|_|DB)?;
         if matches!(name, "cassette_create" | "cassette_edit") {
             deck::validate(&tx, &key, &id, &card).await?;
         }

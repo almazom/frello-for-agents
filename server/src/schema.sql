@@ -43,3 +43,7 @@ CROSS JOIN LATERAL (
  FROM cassettes d WHERE d.project=c.project AND
  (d.card->>'parent'=c.id OR d.id IN (SELECT jsonb_array_elements_text(c.data->'depends_on')))
 ) b;
+
+ALTER TABLE cassettes ADD COLUMN IF NOT EXISTS review_after timestamptz;
+CREATE INDEX IF NOT EXISTS pending_reviews ON cassettes(updated_at)
+ WHERE card @> '{"state":"submitted","auto_review":true}';
