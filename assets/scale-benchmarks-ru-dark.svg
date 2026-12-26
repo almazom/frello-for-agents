@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 420" width="840" height="420" role="img" aria-label="Сравнение эффективности токенов: официальный REST JSON против frello">
+  <rect x="0" y="0" width="840" height="420" fill="#0d1117"/>
+  <rect x="12" y="12" width="816" height="396" fill="none" stroke="#30363d" stroke-width="1"/>
+
+  <text x="40" y="54" fill="#e6edf3" font-family="Georgia, 'Times New Roman', Baskerville, serif" font-size="22" font-weight="400" letter-spacing="0.2">Экономия токенов: REST JSON против frello</text>
+  <text x="40" y="76" fill="#8b949e" font-family="Georgia, 'Times New Roman', serif" font-size="13" font-style="italic">100% воспроизводимо без ключей &#183; масштаб панелей независимый &#183; benchmarks/suite.py</text>
+
+  <rect x="560" y="42" width="12" height="12" fill="#484f58"/>
+  <text x="580" y="53" fill="#8b949e" font-family="Georgia, serif" font-size="12">Trello REST JSON</text>
+  <rect x="698" y="42" width="12" height="12" fill="#3b8eea"/>
+  <text x="718" y="53" fill="#e6edf3" font-family="Georgia, serif" font-size="12" font-weight="700">frello</text>
+
+  <line x1="40" y1="94" x2="800" y2="94" stroke="#30363d" stroke-width="0.8"/>
+
+  <text x="40" y="124" fill="#e6edf3" font-family="Georgia, serif" font-size="14">I. Пилот из 3 задач (Poll + Claim + Submit + Verify)</text>
+  <text x="800" y="124" text-anchor="end" fill="#3b8eea" font-family="Georgia, serif" font-size="13" font-style="italic">в 6.0&#215; меньше токенов &#183; 1.21 ms</text>
+  <rect x="40" y="138" width="460" height="16" fill="#484f58"/>
+  <text x="512" y="151" fill="#8b949e" font-family="'Courier New', monospace" font-size="12">1,200 токенов (REST JSON)</text>
+  <rect x="40" y="162" width="77" height="16" fill="#3b8eea"/>
+  <text x="129" y="175" fill="#e6edf3" font-family="'Courier New', monospace" font-size="12" font-weight="700">201 токен (1.21 ms)</text>
+
+  <line x1="40" y1="198" x2="800" y2="198" stroke="#30363d" stroke-width="0.6" stroke-opacity="0.35"/>
+
+  <text x="40" y="228" fill="#e6edf3" font-family="Georgia, serif" font-size="14">II. Граф из 25 задач (5 эпиков: Poll, Claim, Submit, Verify)</text>
+  <text x="800" y="228" text-anchor="end" fill="#3b8eea" font-family="Georgia, serif" font-size="13" font-style="italic">в 17.0&#215; меньше токенов &#183; 7.79 ms</text>
+  <rect x="40" y="242" width="560" height="16" fill="#484f58"/>
+  <text x="612" y="255" fill="#8b949e" font-family="'Courier New', monospace" font-size="12">30,035 токенов (REST JSON)</text>
+  <rect x="40" y="266" width="33" height="16" fill="#3b8eea"/>
+  <text x="85" y="279" fill="#e6edf3" font-family="'Courier New', monospace" font-size="12" font-weight="700">1,770 токенов (7.79 ms)</text>
+
+  <line x1="40" y1="302" x2="800" y2="302" stroke="#30363d" stroke-width="0.6" stroke-opacity="0.35"/>
+
+  <text x="40" y="332" fill="#e6edf3" font-family="Georgia, serif" font-size="14">III. Одиночное чтение контекста (связи, родитель и тупик)</text>
+  <text x="800" y="332" text-anchor="end" fill="#3b8eea" font-family="Georgia, serif" font-size="13" font-style="italic">в 1.8&#215; компактнее</text>
+  <rect x="40" y="346" width="225" height="16" fill="#484f58"/>
+  <text x="277" y="359" fill="#8b949e" font-family="'Courier New', monospace" font-size="12">225 токенов (REST JSON)</text>
+  <rect x="40" y="370" width="126" height="16" fill="#3b8eea"/>
+  <text x="178" y="383" fill="#e6edf3" font-family="'Courier New', monospace" font-size="12" font-weight="700">126 токенов (CAPSULE v1)</text>
+</svg>

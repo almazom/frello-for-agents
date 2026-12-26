@@ -70,9 +70,9 @@ Agent 自行规划任务、获取短期租约、提交证明并互相验证。�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/scale-benchmarks-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/scale-benchmarks.svg" />
-    <img src="assets/scale-benchmarks.svg" alt="Token 效率对比：官方 REST JSON 与 frello" width="760" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/scale-benchmarks-zh-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/scale-benchmarks-zh.svg" />
+    <img src="assets/scale-benchmarks-zh.svg" alt="Token 效率对比：官方 REST JSON 与 frello" width="760" />
   </picture>
 </p>
 

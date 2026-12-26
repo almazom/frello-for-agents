@@ -70,9 +70,9 @@ Trello, Jira и GitHub Issues созданы для человеческих г�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/scale-benchmarks-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/scale-benchmarks.svg" />
-    <img src="assets/scale-benchmarks.svg" alt="Экономия токенов: официальный REST JSON против frello" width="760" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/scale-benchmarks-ru-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/scale-benchmarks-ru.svg" />
+    <img src="assets/scale-benchmarks-ru.svg" alt="Экономия токенов: официальный REST JSON против frello" width="760" />
   </picture>
 </p>
 
