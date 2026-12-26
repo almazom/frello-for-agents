@@ -1,5 +1,8 @@
 """One immutable snapshot, one disposable directory per test, no client secrets."""
 import difflib
+import sys
+sys.path.insert(0,"/opt")
+import fleet
 import json
 import os
 from pathlib import Path
@@ -29,12 +32,19 @@ def trial(files):
         return proc.returncode==0 and '\nOK' in output, output
 
 def run(req):
-    if req['base']!=BASE:
-        raise ValueError('base')
+    scoped='sources' in req
+    source=req['sources'] if scoped else SOURCE
     paths=req['paths']
-    if not paths or any(p not in SOURCE for p in paths):
+    if scoped:
+        if (not isinstance(source,dict) or not re.fullmatch('[a-f0-9]{40}',req['base'])
+            or set(paths)!=set(source) or not 1<=len(paths)<=6
+            or not all(fleet.safe(p) and isinstance(t,str) and t.endswith('\n') for p,t in source.items())):
+            raise ValueError('snapshot')
+    elif req['base']!=BASE:
+        raise ValueError('base')
+    if not paths or any(p not in source for p in paths):
         raise ValueError('paths')
-    files=SOURCE.copy()
+    files=source.copy()
     for edit in req['edits']:
         p, old, new=edit['file'],edit['before'],edit['after']
         if p not in paths or not old or files[p].count(old)!=1 or not isinstance(new,str):
@@ -42,10 +52,13 @@ def run(req):
         files[p]=files[p].replace(old,new,1)
     if any(not files[p].endswith('\n') or '\x00' in files[p] for p in paths):
         raise ValueError('Check final newline and NUL')
-    diff=''.join(''.join(difflib.unified_diff(SOURCE[p].splitlines(True), files[p].splitlines(True),
+    diff=''.join(''.join(difflib.unified_diff(source[p].splitlines(True), files[p].splitlines(True),
         'a/'+p,'b/'+p)) for p in sorted(set(paths)))
     if not diff or len(diff.encode())>16000:
         raise ValueError('Expected a non-empty patch up to 16 KB')
+    if scoped:
+        ok,output=fleet.validate(files)
+        return dict(ok=ok,output=output,patch=diff,base=req['base'])
     # First run unmodified tests against changed production code.
     locked={p:(v if Path(p).name.startswith('test_') else files[p]) for p,v in SOURCE.items()}
     ok,original=trial(locked)
@@ -67,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
     def do_POST(self):
         size=int(self.headers.get('Content-Length','0'))
-        if self.path!='/test' or not 0<size<=96000:
+        if self.path!='/test' or not 0<size<=200000:
             return self.send_error(400)
         try:
             self.send(run(json.loads(self.rfile.read(size))))
@@ -78,6 +91,8 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     if sys.argv[1:]==['--self-test']:
+        fleet.check()
+        assert run(dict(base=BASE,sources={'a.md':'one\n'},paths=['a.md'],edits=[dict(file='a.md',before='one',after='two')]))['ok']
         ok,log=trial(SOURCE)
         assert ok, log
         ok,log=trial({'test_deny.py':'''import unittest, socket, os
