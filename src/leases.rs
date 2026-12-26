@@ -1,0 +1,461 @@
+//! Atomic leases, fencing tokens, role-aware pull queue, and independent verification.
+
+use crate::db::{now_ms, FrelloDB};
+use crate::errors::{FrelloError, Result};
+use crate::ir::{validate_sha256, validate_text_limit};
+use rusqlite::{params, OptionalExtension};
+use serde_json::json;
+use uuid::Uuid;
+
+#[derive(Debug, Clone)]
+pub struct NextCandidate {
+    pub id: String,
+    pub kind: String,
+    pub state: String,
+    pub priority_score: f64,
+    pub goal: String,
+}
+
+impl NextCandidate {
+    pub fn to_dsl(&self) -> String {
+        format!(
+            "N:{} K:{} S:{} PRIO:{:.1} G:{}",
+            self.id,
+            self.kind,
+            self.state,
+            self.priority_score,
+            crate::capsule::sanitize_dsl_field(&self.goal)
+        )
+    }
+}
+
+pub fn next_tasks(
+    db: &FrelloDB,
+    actor_id: &str,
+    role: &str,
+    caps: &[String],
+    max_tok: Option<i64>,
+    limit: usize,
+    cursor: usize,
+    cur_ms: i64,
+) -> Result<Vec<NextCandidate>> {
+    let clamped = limit.clamp(1, 20);
+    let mut stmt = match role {
+        "worker" => db.conn.prepare(
+            "SELECT n.id, n.kind, n.computed_state, n.priority_score, n.goal, n.required_caps, COALESCE(n.budget_tok, 50000)
+             FROM nodes n LEFT JOIN leases l ON l.node_id = n.id
+             WHERE n.kind IN ('task','scout')
+               AND (n.computed_state IN ('ready','stale') OR (n.computed_state = 'claimed' AND l.expires_at IS NOT NULL AND l.expires_at <= ?1))
+             ORDER BY n.priority_score DESC, n.created_at ASC;",
+        )?,
+        "verifier" => db.conn.prepare(
+            "SELECT n.id, n.kind, n.computed_state, n.priority_score, n.goal, n.required_caps, COALESCE(n.budget_tok, 50000)
+             FROM nodes n LEFT JOIN leases l ON l.node_id = n.id AND l.lease_kind = 'verify' AND l.expires_at > ?1
+             WHERE n.computed_state = 'verifying' AND l.node_id IS NULL
+               AND COALESCE((SELECT actor_id FROM events e WHERE e.node_id = n.id AND e.op = 'submit' ORDER BY e.seq DESC LIMIT 1), '') != ?2
+             ORDER BY n.priority_score DESC, n.created_at ASC;",
+        )?,
+        "planner" => db.conn.prepare(
+            "SELECT n.id, n.kind, n.computed_state, n.priority_score, n.goal, n.required_caps, COALESCE(n.budget_tok, 50000)
+             FROM nodes n
+             WHERE (n.computed_state = 'blocked' AND n.fail_count >= 3)
+                OR (n.computed_state = 'forming' AND NOT EXISTS (
+                    SELECT 1 FROM edges e JOIN nodes d ON d.id = e.dst_id
+                    WHERE e.src_id = n.id AND e.rel = 'depends_on' AND d.computed_state != 'sealed'
+                ))
+             ORDER BY n.priority_score DESC, n.created_at ASC;",
+        )?,
+        _ => return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("unknown role={role}"))),
+    };
+
+    let collect = |r: &rusqlite::Row| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, f64>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, String>(5)?,
+            r.get::<_, i64>(6)?,
+        ))
+    };
+
+    let raw_rows: Vec<_> = match role {
+        "worker" => stmt.query_map(params![cur_ms], collect)?.collect::<rusqlite::Result<_>>()?,
+        "verifier" => stmt.query_map(params![cur_ms, actor_id], collect)?.collect::<rusqlite::Result<_>>()?,
+        _ => stmt.query_map([], collect)?.collect::<rusqlite::Result<_>>()?,
+    };
+
+    let mut filtered = Vec::new();
+    for (id, kind, state, prio, goal, req_caps, btok) in raw_rows {
+        if role == "worker" && !caps.is_empty() {
+            let ok = req_caps
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .all(|req| caps.iter().any(|c| c == req));
+            if !ok {
+                continue;
+            }
+        }
+        if let Some(mt) = max_tok {
+            if btok > mt {
+                continue;
+            }
+        }
+        filtered.push(NextCandidate {
+            id,
+            kind,
+            state,
+            priority_score: prio,
+            goal,
+        });
+    }
+    Ok(filtered.into_iter().skip(cursor).take(clamped).collect())
+}
+
+pub fn claim_node(
+    db: &FrelloDB,
+    node_id: &str,
+    actor_id: &str,
+    lease_kind: &str,
+    ttl_sec: i64,
+    reenter: bool,
+    max_capsule_tokens: usize,
+    cur_ms: i64,
+) -> Result<(i64, String)> {
+    if ttl_sec <= 0 {
+        return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("ttl must be > 0, got {ttl_sec}")));
+    }
+    let ttl_ms = ttl_sec * 1000;
+    db.conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let res = (|| -> Result<i64> {
+        let exists: Option<i64> = db
+            .conn
+            .query_row("SELECT 1 FROM nodes WHERE id = ?1;", params![node_id], |r| r.get(0))
+            .optional()?;
+        if exists.is_none() {
+            return Err(FrelloError::new("ERR_UNKNOWN_NODE", format!("id={node_id}")));
+        }
+        let existing: Option<(String, String, i64, i64)> = db
+            .conn
+            .query_row(
+                "SELECT holder_id, lease_kind, fencing_token, expires_at FROM leases WHERE node_id = ?1;",
+                params![node_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        if let Some((holder, lkind, fence, exp)) = existing {
+            if exp > cur_ms {
+                if reenter && holder == actor_id && lkind == lease_kind {
+                    return Ok(fence);
+                }
+                let rem = ((exp - cur_ms) / 1000).max(1);
+                return Err(FrelloError::new("ERR_ALREADY_CLAIMED", format!("holder={holder} ttl={rem}s")));
+            }
+            let p = json!({"args": {"expired_fence": fence}});
+            db.append_event(node_id, &holder, "system", "lease_expired", &p, cur_ms, None, None)?;
+            db.conn.execute("DELETE FROM leases WHERE node_id = ?1;", params![node_id])?;
+        }
+        let state = db.recompute_node(node_id, cur_ms)?;
+        let ok_state = if lease_kind == "work" {
+            state == "ready" || state == "stale"
+        } else {
+            state == "verifying"
+        };
+        if !ok_state {
+            return Err(FrelloError::new("ERR_ALREADY_CLAIMED", format!("node={node_id} state={state}")));
+        }
+        if lease_kind == "verify" {
+            let sub_actor: Option<String> = db
+                .conn
+                .query_row(
+                    "SELECT actor_id FROM events WHERE node_id = ?1 AND op = 'submit' ORDER BY seq DESC LIMIT 1;",
+                    params![node_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if sub_actor.as_deref() == Some(actor_id) {
+                return Err(FrelloError::new("ERR_SELF_VERIFY_FORBIDDEN", format!("node={node_id} actor={actor_id}")));
+            }
+        }
+        let fence = db.next_seq("fence")?;
+        db.conn.execute(
+            "INSERT INTO leases(node_id, holder_id, lease_kind, fencing_token, acquired_at, heartbeat_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6);",
+            params![node_id, actor_id, lease_kind, fence, cur_ms, cur_ms + ttl_ms],
+        )?;
+        let role = if lease_kind == "work" { "worker" } else { "verifier" };
+        let p = json!({"args": {"ttl_sec": ttl_sec, "lease_kind": lease_kind}});
+        db.append_event(node_id, actor_id, role, "claim", &p, cur_ms, Some(fence), None)?;
+        db.recompute_node(node_id, cur_ms)?;
+        Ok(fence)
+    })();
+
+    match res {
+        Ok(fence) => {
+            db.conn.execute_batch("COMMIT;")?;
+            let cap = db.build_capsule(node_id, max_capsule_tokens, cur_ms)?;
+            Ok((fence, cap))
+        }
+        Err(e) => {
+            let _ = db.conn.execute_batch("ROLLBACK;");
+            Err(e)
+        }
+    }
+}
+
+pub fn heartbeat_node(db: &FrelloDB, node_id: &str, fence: i64, extend_sec: i64, actor_id: &str) -> Result<i64> {
+    if extend_sec <= 0 {
+        return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("ttl must be > 0, got {extend_sec}")));
+    }
+    let t = now_ms();
+    let new_exp = t + extend_sec * 1000;
+    let changed = db.conn.execute(
+        "UPDATE leases SET heartbeat_at = ?1, expires_at = ?2
+         WHERE node_id = ?3 AND fencing_token = ?4 AND holder_id = ?5 AND expires_at > ?1;",
+        params![t, new_exp, node_id, fence, actor_id],
+    )?;
+    if changed == 0 {
+        return Err(FrelloError::new("ERR_STALE_FENCE", format!("node={node_id} got=v{fence}")));
+    }
+    Ok(new_exp)
+}
+
+pub fn yield_node(db: &FrelloDB, node_id: &str, fence: i64, actor_id: &str, reason: &str) -> Result<String> {
+    validate_text_limit("reason", reason, 100)?;
+    let t = now_ms();
+    db.conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let res = (|| -> Result<String> {
+        let row: Option<(i64, String)> = db
+            .conn
+            .query_row(
+                "SELECT fencing_token, holder_id FROM leases WHERE node_id = ?1;",
+                params![node_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        match row {
+            Some((f, h)) if f == fence && h == actor_id => {}
+            _ => return Err(FrelloError::new("ERR_STALE_FENCE", format!("node={node_id} got=v{fence}"))),
+        }
+        db.conn.execute("DELETE FROM leases WHERE node_id = ?1;", params![node_id])?;
+        let p = json!({"args": {"reason": reason}});
+        db.append_event(node_id, actor_id, "worker", "yield", &p, t, Some(fence), None)?;
+        db.recompute_node(node_id, t)
+    })();
+    match res {
+        Ok(st) => {
+            db.conn.execute_batch("COMMIT;")?;
+            Ok(st)
+        }
+        Err(e) => {
+            let _ = db.conn.execute_batch("ROLLBACK;");
+            Err(e)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn submit_node(
+    db: &FrelloDB,
+    node_id: &str,
+    fence: i64,
+    actor_id: &str,
+    evidence_shas: &[String],
+    summary: &str,
+    kind: &str,
+    tokens_used: i64,
+    idemp: Option<&str>,
+) -> Result<i64> {
+    if evidence_shas.is_empty() {
+        return Err(FrelloError::new("ERR_EMPTY_EVIDENCE", format!("node={node_id}")));
+    }
+    validate_text_limit("summary", summary, 160)?;
+    for s in evidence_shas {
+        validate_sha256(s)?;
+    }
+    let t = now_ms();
+    db.conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let res = (|| -> Result<i64> {
+        if let Some(prev_seq) = db
+            .conn
+            .query_row(
+                "SELECT seq FROM events WHERE node_id = ?1 AND op = 'submit' AND fencing_token = ?2 ORDER BY seq DESC LIMIT 1;",
+                params![node_id, fence],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+        {
+            return Ok(prev_seq);
+        }
+        let lease: Option<(i64, String, i64)> = db
+            .conn
+            .query_row(
+                "SELECT fencing_token, holder_id, expires_at FROM leases WHERE node_id = ?1 AND lease_kind = 'work';",
+                params![node_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        match lease {
+            Some((f, h, exp)) if f == fence && h == actor_id && exp > t => {}
+            _ => return Err(FrelloError::new("ERR_STALE_FENCE", format!("node={node_id} got=v{fence}"))),
+        }
+        db.conn.execute("DELETE FROM leases WHERE node_id = ?1 AND lease_kind = 'work';", params![node_id])?;
+        if tokens_used > 0 {
+            db.conn.execute(
+                "UPDATE nodes SET tokens_used = tokens_used + ?1 WHERE id = ?2;",
+                params![tokens_used, node_id],
+            )?;
+        }
+        let ihash = db.compute_inputs_hash(node_id)?;
+        for sha in evidence_shas {
+            db.conn.execute(
+                "INSERT OR IGNORE INTO evidence(node_id, sha256, kind, summary, inputs_hash, created_by, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);",
+                params![node_id, sha, kind, summary, ihash, actor_id, t],
+            )?;
+        }
+        let p = json!({"args": {"evidence_shas": evidence_shas, "summary": summary, "kind": kind, "inputs_hash": ihash}});
+        let seq = db.append_event(node_id, actor_id, "worker", "submit", &p, t, Some(fence), idemp)?;
+        db.recompute_node(node_id, t)?;
+        Ok(seq)
+    })();
+    match res {
+        Ok(seq) => {
+            db.conn.execute_batch("COMMIT;")?;
+            Ok(seq)
+        }
+        Err(e) => {
+            let _ = db.conn.execute_batch("ROLLBACK;");
+            Err(e)
+        }
+    }
+}
+
+pub fn verify_node(
+    db: &FrelloDB,
+    node_id: &str,
+    actor_id: &str,
+    verdict: &str,
+    reason: &str,
+    expected_submit_seq: Option<i64>,
+    actor_role: &str,
+) -> Result<String> {
+    if verdict != "pass" && verdict != "fail" {
+        return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("invalid verdict={verdict}")));
+    }
+    validate_text_limit("reason", reason, 100)?;
+    let t = now_ms();
+    db.conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let res = (|| -> Result<String> {
+        let sub_row: Option<(i64, String)> = db
+            .conn
+            .query_row(
+                "SELECT seq, actor_id FROM events WHERE node_id = ?1 AND op = 'submit' ORDER BY seq DESC LIMIT 1;",
+                params![node_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((sub_seq, sub_actor)) = sub_row else {
+            return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("node={node_id} has no submit")));
+        };
+        if let Some(exp_seq) = expected_submit_seq {
+            if sub_seq != exp_seq {
+                return Err(FrelloError::new("ERR_STALE_FENCE", format!("expected_submit_seq={exp_seq} cur={sub_seq}")));
+            }
+        }
+        if actor_role != "runner" && sub_actor == actor_id {
+            return Err(FrelloError::new("ERR_SELF_VERIFY_FORBIDDEN", format!("node={node_id} actor={actor_id}")));
+        }
+        let vlease: Option<(String, i64)> = db
+            .conn
+            .query_row(
+                "SELECT holder_id, expires_at FROM leases WHERE node_id = ?1 AND lease_kind = 'verify';",
+                params![node_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((vh, vexp)) = vlease {
+            if vexp > t && vh != actor_id {
+                return Err(FrelloError::new("ERR_ALREADY_CLAIMED", format!("verify_holder={vh}")));
+            }
+        }
+        db.conn.execute("DELETE FROM leases WHERE node_id = ?1 AND lease_kind = 'verify';", params![node_id])?;
+        let ihash = db.compute_inputs_hash(node_id)?;
+        if verdict == "fail" {
+            db.conn.execute("UPDATE nodes SET fail_count = fail_count + 1 WHERE id = ?1;", params![node_id])?;
+            let approach = format!("submit_seq_{sub_seq}");
+            let rtext = if reason.is_empty() { "verify_fail" } else { reason };
+            let tags: String = db
+                .conn
+                .query_row("SELECT tags FROM nodes WHERE id = ?1;", params![node_id], |r| r.get(0))
+                .unwrap_or_default();
+            db.conn.execute(
+                "INSERT OR IGNORE INTO dead_paths(node_id, domain_tags, approach, failure_reason, evidence_sha, created_at)
+                 VALUES (?1, ?2, ?3, ?4, '', ?5);",
+                params![node_id, tags, approach, rtext, t],
+            )?;
+            db.conn.execute(
+                "INSERT INTO dead_paths_fts(domain_tags, approach, failure_reason) VALUES (?1, ?2, ?3);",
+                params![tags, approach, rtext],
+            )?;
+        } else {
+            db.conn.execute("UPDATE evidence SET inputs_hash = ?1 WHERE node_id = ?2;", params![ihash, node_id])?;
+        }
+        let p = json!({"args": {"verdict": verdict, "reason": reason, "inputs_hash": ihash}});
+        db.append_event(node_id, actor_id, actor_role, "verify", &p, t, None, None)?;
+        let st = db.recompute_node(node_id, t)?;
+        if verdict == "pass" {
+            let mut dstmt = db.conn.prepare("SELECT src_id FROM edges WHERE dst_id = ?1 AND rel = 'depends_on';")?;
+            let deps: Vec<String> = dstmt.query_map(params![node_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            for d in deps {
+                db.recompute_node(&d, t)?;
+            }
+            db.stale_cascade(node_id, actor_id, t)?;
+            let mut cur = node_id.to_string();
+            for _ in 0..5 {
+                let pid: Option<String> = db
+                    .conn
+                    .query_row("SELECT dst_id FROM edges WHERE src_id = ?1 AND rel = 'parent' LIMIT 1;", params![cur], |r| r.get(0))
+                    .optional()?;
+                let Some(p_id) = pid else { break };
+                let pst = db.recompute_node(&p_id, t)?;
+                if pst == "sealed" {
+                    let pinfo: Option<(String, String)> = db
+                        .conn
+                        .query_row("SELECT kind, goal FROM nodes WHERE id = ?1;", params![p_id], |r| Ok((r.get(0)?, r.get(1)?)))
+                        .optional()?;
+                    if let Some((pk, pg)) = pinfo {
+                        if pk == "intent" {
+                            let did = Uuid::new_v4().to_string();
+                            let pl = json!({
+                                "schema_ver": 1, "delivery_id": did, "event": "on_intent_sealed",
+                                "intent_id": p_id, "pulse_lines": [format!("[INTENT {p_id}] Sealed: {pg}")],
+                                "dsl_summary": format!("I:{p_id} S:sealed G:{pg}"),
+                                "dead_paths": [], "artifacts": []
+                            });
+                            db.conn.execute(
+                                "INSERT INTO outbox(delivery_id, hook_event, payload, status, attempts, next_retry_at, created_at)
+                                 VALUES (?1, 'on_intent_sealed', ?2, 'pending', 0, ?3, ?3);",
+                                params![did, pl.to_string(), t],
+                            )?;
+                        }
+                    }
+                }
+                cur = p_id;
+            }
+        }
+        Ok(st)
+    })();
+    match res {
+        Ok(st) => {
+            db.conn.execute_batch("COMMIT;")?;
+            Ok(st)
+        }
+        Err(e) => {
+            let _ = db.conn.execute_batch("ROLLBACK;");
+            Err(e)
+        }
+    }
+}

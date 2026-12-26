@@ -1,0 +1,22 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust unit & concurrency tests
+        run: cargo test --release
+      - name: Build release binary & check cold start
+        run: |
+          cargo build --release
+          ./target/release/frello --version
