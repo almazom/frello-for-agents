@@ -345,14 +345,19 @@ fn run(cli: Cli) -> Result<i32> {
             let ob_p: i64 = db.conn.query_row("SELECT COUNT(*) FROM outbox WHERE status = 'pending';", [], |r| r.get(0))?;
             let ob_d: i64 = db.conn.query_row("SELECT COUNT(*) FROM outbox WHERE status = 'dead_letter';", [], |r| r.get(0))?;
             let cas_b: i64 = db.conn.query_row("SELECT COALESCE(SUM(size_bytes), 0) FROM cas_blobs;", [], |r| r.get(0))?;
-            let mut nstmt = db.conn.prepare("SELECT id, computed_state FROM nodes ORDER BY id;")?;
-            let node_rows: Vec<(String, String)> = nstmt
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            let mut nstmt = db.conn.prepare(
+                "SELECT n.id, n.computed_state, COALESCE(l.expires_at, 0)
+                 FROM nodes n LEFT JOIN leases l ON l.node_id = n.id AND l.lease_kind = 'work'
+                 ORDER BY n.id;",
+            )?;
+            let node_rows: Vec<(String, String, i64)> = nstmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect::<rusqlite::Result<_>>()?;
             let mut state_mismatches: Vec<serde_json::Value> = Vec::new();
-            for (nid, stored) in node_rows {
+            for (nid, stored, lease_exp) in node_rows {
                 let expected = db.inspect_node_state(&nid, now)?;
-                if expected != stored {
+                let passive_expiry = stored == "claimed" && expected == "ready" && lease_exp > 0 && lease_exp <= now;
+                if expected != stored && !passive_expiry {
                     state_mismatches.push(json!({"node_id": nid, "stored": stored, "expected": expected}));
                 }
             }
