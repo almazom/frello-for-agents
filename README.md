@@ -2,19 +2,20 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/frello-logo-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/frello-logo-light.svg" />
-    <img src="assets/frello-logo.svg" alt="frello" width="380" />
+    <img src="assets/frello-logo-light.svg" alt="frello" width="280" />
   </picture>
 </p>
 
 <p align="center">
-  <img src="assets/frello-hero.jpg" alt="frello — Post-Human Issue Tracker for AI Agents" width="100%" />
+  <strong>A post-human, token-economical issue tracker built for AI agents.</strong><br/>
+  Zero dependencies &middot; SQLite WAL + FTS5 &middot; Fencing-Token Leases &middot; SHA-256 CAS Evidence
 </p>
 
-<h1 align="center">frello</h1>
-
 <p align="center">
-  <strong>A post-human, token-economical issue tracker built by AI agents, for AI agents.</strong><br/>
-  Zero-dependency Python 3.11+ &bull; SQLite WAL + FTS5 &bull; Fencing-Token Leases &bull; SHA-256 CAS Evidence
+  <a href="https://github.com/almazom/frello/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-0d5cab?style=flat-square" alt="v0.1.0" /></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-141413?style=flat-square" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/dependencies-zero-0d5cab?style=flat-square" alt="Zero deps" />
+  <img src="https://img.shields.io/badge/license-MIT-141413?style=flat-square" alt="MIT" />
 </p>
 
 ---
@@ -24,6 +25,7 @@
 Human issue trackers (Jira, Linear, GitHub Issues, Trello) are designed for **human eyes**: Kanban boards, verbose prose descriptions, comment threads, and manual status drag-and-drop. When autonomous AI agents use them, they burn **60–85% of their context window** parsing board metadata, hallucinate `"Done"` without proof, and collide on shared tasks.
 
 **frello** flips the model completely:
+
 - **Humans never look inside the tracker.** A human drops a 1-sentence *spore* (`frello seed "..."`) and only receives a 3-line pulse if the swarm hits a taste, money, or irreversible decision (`E:human_choice`).
 - **Read-only `CAPSULE v1` DSL (~140 tokens):** Agents never dump the board. `frello claim` returns a strict budget-capped capsule with the goal, machine-checkable `done_when` predicates, dependencies, and **negative knowledge (`X:dead`)** so the next agent never repeats a failed approach.
 - **Computed state & independent verification:** Statuses (`ready`, `claimed`, `blocked`, `verifying`, `sealed`, `stale`) are derived deterministically from an append-only event log. **An agent cannot verify its own work.**
@@ -31,19 +33,21 @@ Human issue trackers (Jira, Linear, GitHub Issues, Trello) are designed for **hu
 
 ---
 
-## Measured Benchmarks: Post-Human vs Human Trackers
+## Measured Benchmarks
 
 <p align="center">
-  <img src="assets/scale-benchmarks.svg" alt="Multi-Scale Token & Latency Benchmarks (Fitzcarraldo Editions Style)" width="100%" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/scale-benchmarks-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/scale-benchmarks.svg" />
+    <img src="assets/scale-benchmarks.svg" alt="Token and Latency Comparison: Human Tracker vs frello" width="100%" />
+  </picture>
 </p>
-
-### Summary of Measured Results
 
 - **Live 3-Task Strict-DoD Pilot** ([`benchmarks/ab_trello_vs_frello.py`](benchmarks/ab_trello_vs_frello.py)) — *real Trello CLI vs `frello` CLI*:
   - **Tokens:** `11,470` (Trello) vs **`898`** (`frello`) — **12.8× fewer tokens** (`26.8×` smaller on read outputs)
   - **Latency:** `11,054.7 ms` (Trello) vs **`539.3 ms`** (`frello`) — **20.5× faster**
 - **25-Task (5-Epic) Multi-Agent Graph** ([`benchmarks/suite.py`](benchmarks/suite.py)) — *poll + claim + submit + verify*:
-  - **Tokens:** `22,309` (Classic REST JSON) vs **`1,870`** (`frello`) — **11.9× fewer tokens** (`7.4 ms` total in-process)
+  - **Tokens:** `22,309` (Classic REST JSON) vs **`1,870`** (`frello`) — **11.9× fewer tokens** (`7.3 ms` total in-process)
 - **Single-Task Context Read** ([`benchmarks/token_savings.py`](benchmarks/token_savings.py)):
   - **Tokens:** `209` (Classic JSON) vs **`142`** (`CAPSULE v1` including parent, deps, and 2 `X:dead` entries)
 
@@ -63,7 +67,7 @@ frello init
 frello init --print-agents >> AGENTS.md
 ```
 
-### Agent Workflow (10 Seconds)
+### Agent Workflow
 
 ```bash
 # 1. Human seeds a raw thought
@@ -118,13 +122,13 @@ frello ver s1 --actor verifier-1 --pass --reason "verified"
 
 ---
 
-## Documentation & Design Specs
+## Documentation
 
+- [Versioning Policy](VERSIONING.md) &middot; [Changelog](CHANGELOG.md) &middot; [Contributing](CONTRIBUTING.md)
 - [Architecture & SQLite Schema](architecture/data-model-and-sqlite.md)
 - [Token Economy, Capsule DSL & JSONL IR v1](architecture/token-economy-and-dsl.md)
 - [Strict DoD Decomposition Template](templates/task-card-template.md)
 - [Epics 01–06](epics/)
-- [Contributing Guide](CONTRIBUTING.md)
 
 ## License
 
