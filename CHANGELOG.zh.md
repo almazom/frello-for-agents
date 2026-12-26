@@ -2,6 +2,27 @@
 
 # 更新日志 — frello
 
+## 1.0.0 (2026-12-26) — Rust 正式稳定版、frello for agents 品牌升级与统一珊瑚色吉祥物
+
+**渠道：** stable · **标签：** `v1.0.0`
+
+### 通俗说明
+**`frello for agents` `v1.0.0`** 首个正式稳定版（单文件 Rust 引擎 `1.6 MB`，冷启动 `~2.6 ms`）。包含 Kimi 3.1 Pro 全部 10 项 P0 修复、后人类 Unix 原语（`events --since-seq`、`cas put/get`、`disjoint_actors`、`predicate_hash`）、KV 缓存友好的 `CAPSULE v1` 与 `@UTC` 锚点、完整三语文档（`EN` / `RU` / `ZH`）、定稿方案 A 阶梯列 Logo，以及全站统一珊瑚红（`#E86A68`）独眼怪吉祥物插图。
+
+### 技术细节
+- **引擎（`src/*.rs`）：** 由 `1.0.0-alpha.3` 晋升为 `1.0.0`（含 `--- PARENT ---` 后的 `--- STATE ---` 分隔符）。
+- **品牌与文档：** 仓库更名为 `almazom/frello-for-agents`，定稿方案 A `ll` 阶梯 SVG Logo（浅/深色），全部 6 张 `cyclops-*` 插图统一为珊瑚红 `#E86A68`，根目录与 `docs/` 实现 100% 三语同步。
+
+### 验证清单
+- [x] `cargo test --release` — 17/17 通过（零警告）
+- [x] `cargo build --release` — `1.6 MB` 单文件二进制（`aarch64-apple-darwin`）
+- [x] 24/24 Markdown 文件校验通过（0 死链）
+
+### 已知限制
+- 本次附带的预编译二进制面向 `aarch64-apple-darwin`；Linux 可通过 `cargo build --release` 从源码构建。
+
+---
+
 ## 1.0.0-alpha.3 (2026-12-26) — KV 缓存友好的 CAPSULE v1 前缀、@UTC 锚点与精简 Agent 语体
 
 **渠道：** alpha · **构建号：** 3 · **标签：** `v1.0.0-alpha.3`

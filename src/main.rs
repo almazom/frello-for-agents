@@ -52,7 +52,7 @@ on_dead_path = []
 "#;
 
 #[derive(Parser)]
-#[command(name = "frello", version = "1.0.0-alpha.3", about = "Post-human issue tracker for AI agents")]
+#[command(name = "frello", version = "1.0.0", about = "Post-human issue tracker for AI agents")]
 struct Cli {
     #[arg(long, global = true)]
     dir: Option<PathBuf>,

@@ -2,6 +2,27 @@
 
 # Changelog — frello
 
+## 1.0.0 (2026-12-26) — stable Rust release, frello for agents rebrand & coral mascot
+
+**Channel:** stable · **Tag:** `v1.0.0`
+
+### Plain language
+First stable `1.0.0` release of **`frello for agents`** (`1.6 MB` single-binary Rust engine, `~2.6 ms` cold start). Includes all 10 Kimi 3.1 Pro P0 fixes, post-human Unix primitives (`events --since-seq`, `cas put/get`, `disjoint_actors`, `predicate_hash`), KV-cache-ordered `CAPSULE v1` with `@UTC` anchors, trilingual docs (`EN` / `RU` / `ZH`), the locked Variant A stepped-column logo, and a 100% consistent coral-pink Duty Window cyclops mascot across every illustration.
+
+### Technical
+- **Engine (`src/*.rs`):** promoted `1.0.0-alpha.3` → `1.0.0` (including the `--- STATE ---` blind-decode separator after `--- PARENT ---`).
+- **Brand & Docs:** renamed repo to `almazom/frello-for-agents`, locked Variant A stepped `ll` SVG logos (`light` + `dark`), colorized all 6 `cyclops-*` illustrations to consistent Cyclops Coral (`#E86A68`), full `EN` / `RU` / `ZH` parity across root and `docs/`.
+
+### Verification
+- [x] `cargo test --release` — 17/17 OK (0 warnings)
+- [x] `cargo build --release` — `1.6 MB` binary (`aarch64-apple-darwin`)
+- [x] 24/24 Markdown files verified (0 broken links)
+
+### Known limitations
+- Prebuilt binary in this release targets `aarch64-apple-darwin`; Linux cross-compilation builds from source via `cargo build --release`.
+
+---
+
 ## 1.0.0-alpha.3 (2026-12-26) — KV-cache CAPSULE v1 prefix, @UTC anchors & slim agent register
 
 **Channel:** alpha · **Build:** 3 · **Tag:** `v1.0.0-alpha.3`
