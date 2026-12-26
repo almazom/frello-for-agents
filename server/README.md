@@ -42,3 +42,36 @@ to distinct trust principals. Tokens are loaded only at startup.
 Run `python3 smoke.py` against a disposable deployment with MCP_URL,
 READER (global read only), WORKER and REVIEWER (smoke-a), OTHER (smoke-b)
 in the process environment. Re-run with the printed card UUID after restart.
+
+## Running the integration check
+
+Use an empty disposable PostgreSQL database on the default port (5432).
+Set PG_CA to the PEM contents of the issuing certificate, not a path.
+The HTTP listener binds all interfaces on 8080. Restrict its network access
+before starting it. In a shell already holding the required PG variables,
+generate temporary test identities in memory:
+
+```sh
+export MCP_URL=http://127.0.0.1:8080/mcp
+export READER=$(openssl rand -hex 32) WORKER=$(openssl rand -hex 32)
+export REVIEWER=$(openssl rand -hex 32) OTHER=$(openssl rand -hex 32)
+export IDENTITIES=$(python3 - <<'PY'
+import os, json
+print(json.dumps([
+    dict(actor=name, token=os.environ[name], projects=[scope], read_only=name=="READER")
+    for name,scope in [("READER","*"), ("WORKER","smoke-a"),
+                       ("REVIEWER","smoke-a"), ("OTHER","smoke-b")]
+]))
+PY
+)
+./target/release/frello-server &
+pid=$!
+# Once GET /ready returns 200:
+python3 smoke.py
+kill "$pid"
+unset IDENTITIES READER WORKER REVIEWER OTHER
+```
+
+This service has a separate schema and cassette tool contract. It does not
+replicate local SQLite data, execute verification commands, or expose the
+CLI's planner or dependency graph.

@@ -1,5 +1,3 @@
-> **Fork addition** — [PostgreSQL cassette server and MCP API](server/README.md). The documentation below covers the upstream CLI.
-
 <p align="center">
   <strong>English</strong> &middot; <a href="README.ru.md">Русский</a> &middot; <a href="README.zh.md">中文</a>
 </p>
@@ -118,6 +116,12 @@ frello status
 *(Legacy Python 3.11+ reference `0.1.3`: `uv tool install git+https://github.com/almazom/frello-for-agents`)*
 
 ---
+
+### Optional shared PostgreSQL server
+
+For agents on different machines, the separately built [cassette server](server/README.md)
+offers project-scoped MCP tools over HTTP with leases, evidence and independent
+review. It uses its own database and tool names. The local CLI still uses SQLite.
 
 ### Plugins
 
