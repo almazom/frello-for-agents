@@ -15,6 +15,7 @@ P:cmd(["pytest","auth/refresh_test.py"])==0; diff<120L
 C:no_schema_change
 --- PARENT ---
 N:e3 | G:auth_resilience | P:all_children_sealed
+--- STATE ---
 S:claimed L:w2#v3 @12-26T07:15Z
 B:tok=40k risk=low
 --- DEPS ---

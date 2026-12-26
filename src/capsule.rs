@@ -125,7 +125,9 @@ pub fn build_capsule(data: &CapsuleData, max_tokens: usize) -> String {
             format_utc_anchor(l.expires_at_ms)
         ));
     }
+    // Explicit `--- STATE ---` header prevents fresh readers from scoping S:/L:/B: to `--- PARENT ---`.
     let delta_head = vec![
+        "--- STATE ---".to_string(),
         state_line,
         format!("B:tok={}k risk={}", n.budget_tok / 1000, n.risk),
     ];
