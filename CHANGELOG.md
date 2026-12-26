@@ -1,5 +1,27 @@
 # Changelog — frello
 
+## 0.1.3 (2026-12-26) — lease ownership, bounded stdin, CI & full test coverage
+
+**Channel:** stable · **Tag:** `v0.1.3`
+
+### Простым языком
+Третий проход полировки после аудита `v0.1.2`: защитили `sub --file -` от переполнения памяти, запретили чужим агентам продлевать или сбрасывать чужую аренду, починили подсчёт новых файлов в `diff<NL`, добавили флаг `--idemp` и проверку установки пакета в GitHub CI.
+
+### Технически
+- **Security (`cli.py`, `hooks.py`, `leases.py`):** ограниченный `stdin.read(max_artifact_bytes + 1)` в `sub --file -`; атомарный захват `outbox` в `processing` внутри `BEGIN IMMEDIATE`; проверка `holder_id == actor_id` в `heartbeat_node` и `yield_node`.
+- **Integrity (`db.py`, `verifier.py`, `planner.py`):** обработка `yield` в `rebuild_projections()`; подсчёт строк в untracked-файлах для `diff<NL`; проверка `max_planner_budget_ratio` в `execute_ir_commands()`.
+- **CLI & CI (`cli.py`, `.github/workflows/ci.yml`, `tests/`):** создание родительской директории и перехват ошибок в `frello backup`; флаг `--idemp` и валидация `ttl > 0`; `pip install -e .` + `benchmarks/suite.py` в CI; расширенные тесты (23/23).
+
+### Проверка
+- [x] `python3 -m unittest discover -s tests -v` — 23/23 OK
+- [x] `python3 benchmarks/suite.py` — 6.0× (3-task), 17.0× (25-task), 1.8× (single read)
+- [x] Все 5 задач `i3` (`p3.sec`, `p3.db`, `p3.cli`, `p3.ci`, `p3.rel`) закрыты через сам `frello`
+
+### Известные ограничения
+- `frello mcp` (zero-dep JSON-RPC 2.0) и `hypothesis` остаются на **v0.2.0**.
+
+---
+
 ## 0.1.2 (2026-12-26) — replay integrity, verify locks & English docs
 
 **Channel:** stable · **Tag:** `v0.1.2`

@@ -180,6 +180,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_hb.add_argument("node_id")
     p_hb.add_argument("--fence", type=int, required=True)
     p_hb.add_argument("--ttl", type=int, default=600)
+    p_hb.add_argument("--actor")
 
     p_yield = sub.add_parser("yield", parents=[common])
     p_yield.add_argument("node_id")
@@ -195,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sub.add_argument("--kind", default="artifact")
     p_sub.add_argument("--summary", required=True)
     p_sub.add_argument("--tokens-used", type=int, default=0)
+    p_sub.add_argument("--idemp", help="Idempotency key")
 
     p_ver = sub.add_parser("ver", parents=[common])
     p_ver.add_argument("node_id")
@@ -333,6 +335,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             if args.cmd == "claim":
+                if args.ttl <= 0:
+                    raise FrelloError("ERR_DSL_SYNTAX", f"ttl must be > 0, got {args.ttl}")
                 fence, cap = claim_node(db, args.node_id, _actor(args.actor), lease_kind=args.role, ttl_sec=args.ttl)
                 if args.quiet:
                     print(f"{args.node_id}#v{fence}")
@@ -343,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             if args.cmd == "hb":
-                heartbeat_node(db, args.node_id, args.fence, extend_sec=args.ttl)
+                heartbeat_node(db, args.node_id, args.fence, extend_sec=args.ttl, actor_id=_actor(args.actor))
                 return 0
 
             if args.cmd == "yield":
@@ -352,11 +356,14 @@ def main(argv: list[str] | None = None) -> int:
 
             if args.cmd == "sub":
                 if args.file == "-":
-                    sha = cas.put_bytes(db, sys.stdin.buffer.read())
+                    raw_bytes = sys.stdin.buffer.read(cas.max_artifact_bytes + 1)
+                    if len(raw_bytes) > cas.max_artifact_bytes:
+                        raise FrelloError("ERR_CAS_QUOTA_EXCEEDED", f"stdin exceeds max={cas.max_artifact_bytes}B")
+                    sha = cas.put_bytes(db, raw_bytes)
                 else:
                     sha = cas.put_file(db, Path(args.file))
                 seq = submit_node(
-                    db, args.node_id, args.fence, _actor(args.actor), [sha], args.summary, args.kind, args.tokens_used
+                    db, args.node_id, args.fence, _actor(args.actor), [sha], args.summary, args.kind, args.tokens_used, idempotency_key=args.idemp
                 )
                 if not args.quiet:
                     print(json.dumps({"seq": seq, "sha256": sha}) if args.json else f"sub seq={seq} sha:{sha[:12]}")
@@ -487,11 +494,16 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             if args.cmd == "backup":
-                dst = sqlite3.connect(args.dest)
+                dest_path = Path(args.dest)
                 try:
-                    db.conn.backup(dst)
-                finally:
-                    dst.close()
+                    dest_path.parent.mkdir(parents=True, exist_ok=True)
+                    dst = sqlite3.connect(str(dest_path))
+                    try:
+                        db.conn.backup(dst)
+                    finally:
+                        dst.close()
+                except (OSError, sqlite3.Error) as exc:
+                    raise FrelloError("ERR_PATH_OUTSIDE_REPO", f"backup failed: {exc}") from exc
                 if not args.quiet:
                     print(f"backed up to {args.dest}")
                 return 0

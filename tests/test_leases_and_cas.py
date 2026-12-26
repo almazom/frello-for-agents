@@ -96,6 +96,22 @@ class TestLeasesAndCAS(unittest.TestCase):
         ready_ids = [c.id for c in next_tasks(self.db, cur_ms=2200)]
         self.assertIn("t2", ready_ids)
 
+    def test_hb_yield_actor_guard_and_verify_self_claim_blocked(self) -> None:
+        f1, _ = claim_node(self.db, "t1", "w1", cur_ms=2000)
+        with self.assertRaises(FrelloError) as ctx_hb:
+            heartbeat_node(self.db, "t1", f1, actor_id="w2", cur_ms=2100)
+        self.assertEqual(ctx_hb.exception.code, "ERR_STALE_FENCE")
+
+        with self.assertRaises(FrelloError) as ctx_y:
+            yield_node(self.db, "t1", f1, actor_id="w2", cur_ms=2100)
+        self.assertEqual(ctx_y.exception.code, "ERR_STALE_FENCE")
+
+        sha = self.cas.put_bytes(self.db, b"proof")
+        submit_node(self.db, "t1", f1, "w1", [sha], "done", cur_ms=2200)
+        with self.assertRaises(FrelloError) as ctx_vc:
+            claim_node(self.db, "t1", "w1", lease_kind="verify", cur_ms=2300)
+        self.assertEqual(ctx_vc.exception.code, "ERR_SELF_VERIFY_FORBIDDEN")
+
     def test_cas_repo_jail_and_quota(self) -> None:
         with self.assertRaises(FrelloError) as ctx:
             self.cas.put_file(self.db, Path("/etc/hosts"))

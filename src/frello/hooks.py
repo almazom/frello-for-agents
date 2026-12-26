@@ -105,10 +105,21 @@ def flush_outbox(db: FrelloDB, frello_dir: Path, cur_ms: int | None = None) -> d
 
     timeout_sec = int(cfg["core"].get("hook_timeout_sec", 10))
     max_log = int(cfg["core"].get("max_hook_log_bytes", 1_048_576))
-    rows = db.conn.execute(
-        "SELECT * FROM outbox WHERE status = 'pending' AND next_retry_at <= ? ORDER BY id ASC LIMIT 20;",
-        (t,),
-    ).fetchall()
+    # Atomically claim pending rows as 'processing' to prevent concurrent duplicate delivery
+    db.conn.execute("BEGIN IMMEDIATE;")
+    try:
+        rows = db.conn.execute(
+            "SELECT * FROM outbox WHERE status = 'pending' AND next_retry_at <= ? ORDER BY id ASC LIMIT 20;",
+            (t,),
+        ).fetchall()
+        if rows:
+            ids = ",".join(str(int(r["id"])) for r in rows)
+            db.conn.execute(f"UPDATE outbox SET status = 'processing' WHERE id IN ({ids});")
+        db.conn.execute("COMMIT;")
+    except Exception:
+        if db.conn.in_transaction:
+            db.conn.execute("ROLLBACK;")
+        raise
 
     stats = {"delivered": 0, "retried": 0, "dead_letter": 0, "untrusted_skipped": 0}
     for row in rows:
@@ -175,7 +186,7 @@ def flush_outbox(db: FrelloDB, frello_dir: Path, cur_ms: int | None = None) -> d
             else:
                 backoff_ms = (2**attempts) * 1000
                 db.conn.execute(
-                    "UPDATE outbox SET attempts = ?, next_retry_at = ?, last_error = ? WHERE id = ?;",
+                    "UPDATE outbox SET status = 'pending', attempts = ?, next_retry_at = ?, last_error = ? WHERE id = ?;",
                     (attempts, t + backoff_ms, last_err, row["id"]),
                 )
                 stats["retried"] += 1

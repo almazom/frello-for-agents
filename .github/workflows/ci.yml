@@ -16,7 +16,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install package & check CLI entrypoint
+        run: |
+          pip install -e . --no-deps
+          frello --version
       - name: Run unit & concurrency tests
         run: python3 -m unittest discover -s tests -v
-      - name: Run token benchmark
-        run: python3 benchmarks/token_savings.py
+      - name: Run reproducible benchmarks
+        run: |
+          python3 benchmarks/token_savings.py
+          python3 benchmarks/suite.py

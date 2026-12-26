@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almazom/frello/releases/tag/v0.1.2"><img src="https://img.shields.io/badge/v0.1.2-0d5cab?style=flat-square" alt="v0.1.2" /></a>
+  <a href="https://github.com/almazom/frello/releases/tag/v0.1.3"><img src="https://img.shields.io/badge/v0.1.3-0d5cab?style=flat-square" alt="v0.1.3" /></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-141413?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/deps-0-0d5cab?style=flat-square" alt="Zero deps" />
   <img src="https://img.shields.io/badge/MIT-141413?style=flat-square" alt="MIT" />

@@ -82,6 +82,26 @@ class TestCLIAndOSS(unittest.TestCase):
         self.assertEqual(cli_main(["next", "--ids"]), 0)
         self.assertEqual(cli_main(["seed", "fix oauth-refresh bug"]), 0)
 
+    def test_supersede_abandon_exec_file_and_status_subtree(self) -> None:
+        self.assertEqual(cli_main(["init", "-q"]), 0)
+        plan_file = self.root / "plan.jsonl"
+        plan_file.write_text(
+            "\n".join([
+                json.dumps({"schema_ver": 1, "op": "seed", "node_id": "i1", "args": {"goal": "root"}}),
+                json.dumps({"schema_ver": 1, "op": "grow", "node_id": "i1", "args": {"children": [
+                    {"id": "t1", "kind": "task", "goal": "old_task", "predicate": 'judge("ok")'},
+                    {"id": "t2", "kind": "task", "goal": "abandoned_task", "predicate": 'judge("ok")'},
+                ]}}),
+            ]),
+            encoding="utf-8",
+        )
+        self.assertEqual(cli_main(["exec", str(plan_file), "-q"]), 0)
+        self.assertEqual(cli_main(["supersede", "t1", "--new-id", "t1_v2", "--goal", "new_task", "-q"]), 0)
+        self.assertEqual(cli_main(["abandon", "t2", "--reason", "kill_test_hit", "-q"]), 0)
+        self.assertEqual(cli_main(["status", "i1"]), 0)
+        self.assertEqual(cli_main(["backup", str(self.root / "nested" / "dir" / "bak.db"), "-q"]), 0)
+        self.assertTrue((self.root / "nested" / "dir" / "bak.db").exists())
+
     def test_20_parallel_workers_claim_race(self) -> None:
         self.assertEqual(cli_main(["init", "-q"]), 0)
         db = FrelloDB(self.root / ".frello" / "state.db")

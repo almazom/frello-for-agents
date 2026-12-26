@@ -88,6 +88,19 @@ class AutoVerifier:
                 parts = line.split("\t")
                 if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
                     total_lines += int(parts[0]) + int(parts[1])
+            # Also count lines in untracked new files
+            ut = subprocess.run(
+                ["git", "ls-files", "--others", "--exclude-standard"],
+                cwd=str(self.repo_root),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+            )
+            if ut.returncode == 0:
+                for rel_p in ut.stdout.splitlines():
+                    fp = (self.repo_root / rel_p).resolve()
+                    if fp.is_file() and not fp.is_symlink():
+                        total_lines += len(fp.read_text(encoding="utf-8", errors="replace").splitlines())
             ok = total_lines < check.max_lines
             return ok, f"diff_lines={total_lines} max={check.max_lines}"
 

@@ -130,9 +130,13 @@ def execute_ir_commands(
                 results.append({"op": "seed", "node_id": cmd.node_id, "seq": seq})
 
             elif cmd.op == "grow":
-                parent_row = db.conn.execute("SELECT id FROM nodes WHERE id = ?;", (cmd.node_id,)).fetchone()
+                parent_row = db.conn.execute("SELECT id, kind, budget_tok, tokens_used FROM nodes WHERE id = ?;", (cmd.node_id,)).fetchone()
                 if parent_row is None:
                     raise FrelloError("ERR_UNKNOWN_NODE", f"id={cmd.node_id}")
+                if parent_row["kind"] == "intent" and int(parent_row["budget_tok"] or 0) > 0:
+                    max_plan_tok = int(int(parent_row["budget_tok"]) * pol.max_planner_budget_ratio)
+                    if int(parent_row["tokens_used"] or 0) > max_plan_tok:
+                        raise FrelloError("ERR_CAS_QUOTA_EXCEEDED", f"planner tokens_used>{max_plan_tok}")
                 parent_depth = _node_depth(db, cmd.node_id)
                 created_ids: list[str] = []
                 for ch in args["children"]:

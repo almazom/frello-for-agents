@@ -195,20 +195,32 @@ def heartbeat_node(
     node_id: str,
     fencing_token: int,
     extend_sec: int = 600,
+    actor_id: str | None = None,
     cur_ms: int | None = None,
 ) -> int:
     """Fast lease extension without touching events or recomputing state."""
+    if extend_sec <= 0:
+        raise FrelloError("ERR_DSL_SYNTAX", f"ttl must be > 0, got {extend_sec}")
     t = cur_ms if cur_ms is not None else now_ms()
     new_exp = t + extend_sec * 1000
-    cur = db.conn.execute(
-        """
-        UPDATE leases SET heartbeat_at = ?, expires_at = ?
-        WHERE node_id = ? AND fencing_token = ? AND expires_at > ?;
-        """,
-        (t, new_exp, node_id, fencing_token, t),
-    )
+    if actor_id:
+        cur = db.conn.execute(
+            """
+            UPDATE leases SET heartbeat_at = ?, expires_at = ?
+            WHERE node_id = ? AND fencing_token = ? AND holder_id = ? AND expires_at > ?;
+            """,
+            (t, new_exp, node_id, fencing_token, actor_id, t),
+        )
+    else:
+        cur = db.conn.execute(
+            """
+            UPDATE leases SET heartbeat_at = ?, expires_at = ?
+            WHERE node_id = ? AND fencing_token = ? AND expires_at > ?;
+            """,
+            (t, new_exp, node_id, fencing_token, t),
+        )
     if cur.rowcount == 0:
-        row = db.conn.execute("SELECT fencing_token FROM leases WHERE node_id = ?;", (node_id,)).fetchone()
+        row = db.conn.execute("SELECT fencing_token, holder_id FROM leases WHERE node_id = ?;", (node_id,)).fetchone()
         cur_f = int(row["fencing_token"]) if row else 0
         raise FrelloError("ERR_STALE_FENCE", f"node={node_id} got=v{fencing_token} cur=v{cur_f}")
     return new_exp
@@ -227,7 +239,7 @@ def yield_node(
     db.conn.execute("BEGIN IMMEDIATE;")
     try:
         lease = db.conn.execute("SELECT * FROM leases WHERE node_id = ?;", (node_id,)).fetchone()
-        if lease is None or int(lease["fencing_token"]) != fencing_token:
+        if lease is None or int(lease["fencing_token"]) != fencing_token or lease["holder_id"] != actor_id:
             cur_f = int(lease["fencing_token"]) if lease else 0
             raise FrelloError("ERR_STALE_FENCE", f"node={node_id} got=v{fencing_token} cur=v{cur_f}")
         db.conn.execute("DELETE FROM leases WHERE node_id = ?;", (node_id,))

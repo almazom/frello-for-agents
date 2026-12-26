@@ -636,6 +636,8 @@ class FrelloDB:
                             """,
                             (nid, ev["actor_id"], args.get("lease_kind", "work"), fence, ts, ts, ts + ttl_ms),
                         )
+                elif op == "yield":
+                    self.conn.execute("DELETE FROM leases WHERE node_id = ?;", (nid,))
                 elif op == "submit":
                     self.conn.execute("DELETE FROM leases WHERE node_id = ? AND lease_kind = 'work';", (nid,))
                     for sha in args.get("evidence_shas", []):
