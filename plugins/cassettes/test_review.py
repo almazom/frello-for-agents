@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 from review import Worker
 
 
@@ -16,6 +16,22 @@ class Reviews(unittest.TestCase):
                     revision=4,fail_count=1,state='open')
         desk.linked.return_value=[dict(id='thread',ready=True)]
         self.w.call.return_value=self.c
+
+    def test_restart_skips_same_failure_but_sends_next(self):
+        desk = self.w.desktop
+        self.w.retry(self.c)
+        desk.cli.assert_called_once_with('thread','send','thread','-',message=ANY)
+
+        restarted = Worker(desk, Mock(return_value=self.c))
+        restarted.sent = self.w.sent
+        desk.cli.reset_mock()
+        restarted.retry(self.c)
+        desk.cli.assert_not_called()
+
+        next_failure = dict(self.c, fail_count=self.c['fail_count'] + 1)
+        restarted.call.return_value = next_failure
+        restarted.retry(next_failure)
+        desk.cli.assert_called_once_with('thread','send','thread','-',message=ANY)
 
     def test_only_one_dispatch(self):
         self.w.retry(self.c)
