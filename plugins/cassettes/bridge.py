@@ -228,9 +228,9 @@ def main():
                 return
             raise
         threading.Thread(target=counter,daemon=True).start()
-        if config.get('reviewEnabled'):
+        if config.get('reworkEnabled',True):
             from review import Worker
-            worker = Worker(desktop,call,rpc)
+            worker = Worker(desktop,call)
             threading.Thread(target=worker.run,args=(lambda: api({'op':'list'})['items'],),daemon=True).start()
         print(origin,flush=True)
         with server:

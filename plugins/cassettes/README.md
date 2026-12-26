@@ -54,17 +54,11 @@ while prerequisites are open or the card is outside the ready queue.
 
 ## Automatic review
 
-Set reviewEnabled to true, agentHost to the desktop identity and reviewModel to
-the desired model in the local panel configuration. Set root for each project
-to its checkout. The adapter starts the panel on submission if necessary.
-Each desktop polls its own projects every 15 seconds while the panel runs.
-New submissions carry auto_review. Older submissions stay manual.
-An ephemeral Codex process gets the criteria and evidence over stdin, a
-read-only sandbox and a structured output schema. It uses no chat history,
-owner token or user MCP configuration. The desktop validates the digest and
-writes only cassette_verify using auto-review-<agentHost> at the exact revision.
-A model or transport failure is not a rejection. Temporary errors back off
-for three minutes. The review queue survives desktop restarts in PostgreSQL.
+Automatic acceptance runs in the Rust server. See server/README.md. No
+review credentials, model process or repository access are needed on either
+desktop. The local adapter polls for rework every 15 seconds while running.
+Set reworkEnabled to false and restart the panel to disable local delivery.
+New submissions from the MCP adapter wake the panel if necessary.
 
 A rejection requests a new turn only for one unambiguous linked local thread
 when ready. Missing or ambiguous targets leave the card open for manual pickup.
@@ -72,4 +66,3 @@ Dispatch reservations under ~/.local/state/frello/retries prevent duplicate
 sends across restarts. On uncertain delivery inspect T3 before retrying.
 The third rejection blocks work and asks the owner to defer or return it.
 Free text defers the card. Only an explicit return starts another round.
-Disable reviewEnabled and restart the panel to stop consuming new submissions.

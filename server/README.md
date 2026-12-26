@@ -83,3 +83,19 @@ a new question when editing instructions.
 
 For a disposable deployment, PGPORT defaults to 5432 and FRELLO_LISTEN to
 0.0.0.0:8080. Smoke tests create additional fixtures in both test projects.
+
+## Background acceptance
+
+Set REVIEW_URL to an internal OpenAI-compatible chat completions endpoint and
+REVIEW_MODEL to a structured-output model. Leave REVIEW_URL unset to pause
+consumption. No client access token is required by the internal verifier.
+It accepts only the current revision via the same verify transition as MCP.
+
+PostgreSQL stores submitted work and leases. A worker checks every eight
+seconds, leases one eligible submission for three minutes, validates SHA-256,
+and sends only the criteria, selected task fields and submitted evidence.
+A stale revision cannot be accepted. A crash, transport error or malformed
+output lets the lease expire without counting as a failed review.
+The model has no checkout, filesystem, network tools or chat history. Include
+actual outputs, relevant excerpts or test summaries rather than local paths.
+Desktop clients deliver persisted retry requests when their T3 host is online.

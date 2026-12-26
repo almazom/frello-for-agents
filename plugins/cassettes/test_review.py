@@ -1,14 +1,14 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
-from review import Worker, evaluate
+from unittest.mock import Mock
+from review import Worker
 
 
 class Reviews(unittest.TestCase):
     def setUp(self):
         desk=Mock(config={'agentHost':'laptop'}, projects={'demo':{}})
-        self.w=Worker(desk,Mock(),Mock())
+        self.w=Worker(desk,Mock())
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.w.sent=Path(tmp.name)
@@ -36,18 +36,3 @@ class Reviews(unittest.TestCase):
         self.w.desktop.linked.return_value=[dict(ready=False)]
         self.w.retry(self.c)
         self.w.desktop.cli.assert_not_called()
-
-    def test_digest(self):
-        with self.assertRaises(ValueError):
-            evaluate(dict(evidence='wrong',sha256='bad'),None,'test')
-
-    @patch('review.evaluate',return_value={'pass':True,'verdict':'ok'})
-    def test_scoped_revision(self,model):
-        self.w.rpc.return_value={'result':{'structuredContent':{'state':'verified'}}}
-        self.w.review(dict(self.c,state='submitted'))
-        role,req=self.w.rpc.call_args.args
-        self.assertEqual(role,'auto-review-laptop')
-        self.assertEqual(req['params']['name'],'cassette_verify')
-        self.assertEqual(req['params']['arguments']['revision'],4)
-        self.w.review(dict(self.c,state='submitted',project='foreign'))
-        model.assert_called_once()
