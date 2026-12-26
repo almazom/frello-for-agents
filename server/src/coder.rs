@@ -19,6 +19,11 @@ fn allowed(project: &str, card: &V, configured: &str) -> bool {
                 })
         })
 }
+pub fn requested(card: &V) -> bool {
+    card["required_caps"]
+        .as_array()
+        .is_some_and(|caps| caps.iter().any(|c| c == "server-code"))
+}
 pub fn authorize(project: &str, card: &V) -> Result<()> {
     if !super::rework::enabled()
         || std::env::var("CODE_RUNNER").is_err()
@@ -209,6 +214,11 @@ pub fn start(pool: Pool, client: Client, url: String, model: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explicit_capability_only() {
+        assert!(!requested(&json!({"agent":"server-code"})));
+        assert!(requested(&json!({"required_caps":["server-code"]})));
+    }
     #[test]
     fn scoped_low_risk_files_only() {
         let mut c = json!({"risk":"low","files":["src/a.py"]});

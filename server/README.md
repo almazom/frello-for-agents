@@ -115,3 +115,23 @@ the project lock with a revision check. The original submit remains in history.
 Manual claims and edits supersede pending corrections. Only the independent
 reviewer can accept a correction. The third rejection still escalates.
 Unset REWORK_MODEL to pause pending jobs and route new returns to clients.
+
+## Isolated code work
+
+An operator binds one CODE_PROJECT to one CODE_RUNNER containing the
+allowed Python sources from a fixed revision. No repository URL or command
+is taken from a task. Create a low-risk task with risk=low and files set to
+one to six exact existing project-relative Python paths. Claim it, then use
+cassette_code with id and revision to queue a first implementation. To send
+only a rejected submission to this worker, set required_caps to include
+server-code when creating the task and submit normally.
+
+The coding model receives the project snapshot, selected task fields and
+last submission if any. Up to three proposed edits are tested per job.
+The runner applies exact replacements to a fresh copy. It runs the original
+tests against edited code and then the candidate suite. The worker stores a
+unified diff, base revision, and test output in the submission for independent
+review. Review the diff, check the base, run git apply --check and rerun
+tests before merging. The service never writes to the remote. A claim or
+edit supersedes a queued task. Gateway errors leave a ten-minute lease.
+The current runner supports plugins/cassettes/*.py and Python unittest only.

@@ -491,6 +491,10 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                         card["actor"] = json!(u.actor);
                         card["rework_pending"] = json!(false);
                     }
+                    if !internal && coder::requested(&card) {
+                        coder::authorize(&key, &card)?;
+                        card["code_job"] = json!(true);
+                    }
                     deck::progress(&mut card, a, true)?;
                     card["evidence"] = a["evidence"].clone();
                     card["sha256"] = json!(format!(

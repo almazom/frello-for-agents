@@ -10,5 +10,5 @@ UPDATE cassettes c SET review_after=now()+interval '10 minutes'
 FROM candidate WHERE candidate.id=c.id
 RETURNING c.card || jsonb_build_object('id',c.id,'project',c.project),
  (SELECT event->'arguments'->>'evidence' FROM events WHERE cassette=c.id
-   AND event->>'action'='cassette_submit' AND event->>'actor'='frello-code'
+   AND event->>'action'='cassette_submit'
    ORDER BY id DESC LIMIT 1)
