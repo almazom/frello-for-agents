@@ -1,6 +1,7 @@
 WITH candidate AS (
     SELECT c.id FROM cassettes c JOIN deck d ON d.id=c.id
     WHERE c.card @> '{"state":"open","rework_pending":true}'
+      AND NOT (c.card @> '{"code_job":true}')
       AND (c.review_after IS NULL OR c.review_after <= now())
       AND d.data->>'available'='true'
     ORDER BY c.updated_at,c.id

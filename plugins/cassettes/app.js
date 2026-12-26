@@ -36,8 +36,8 @@ function extras(c,h,old){
  const checks=(c.checklist||[]).map(x=>(c.completed?.includes(x)?'✓ ':'□ ')+esc(x));
  const cost=[c.points&&c.points+' балл.',c.tokens_used&&'Использовано '+c.tokens_used+' ток.',c.budget_tok&&'Бюджет '+c.budget_tok+' ток.',c.fail_count&&'Возвратов '+c.fail_count].filter(Boolean).map(esc).join(' · ');
  const reviews=h.filter(x=>x.action==='cassette_verify').map(x=>'<b>'+esc(x.actor)+' · '+fmt(x.at)+' · '+(x.arguments.pass?'Принято':'Возврат')+'</b>\n'+esc(x.arguments.verdict));
- const work=h.filter(x=>x.actor==='frello-rework').map(x=>'<b>frello-rework · '+fmt(x.at)+' · '+(x.action==='cassette_submit'?'Сдано повторно':'Нужен исходный исполнитель')+'</b>\n'+esc(x.arguments.evidence||x.arguments.text||''));
- if(c.rework_pending) work.push('В очереди серверного исполнителя frello-rework');
+ const work=h.filter(x=>['frello-rework','frello-code'].includes(x.actor)).map(x=>'<b>'+esc(x.actor)+' · '+fmt(x.at)+' · '+(x.action==='cassette_submit'?'Сдано повторно':'Нужен исходный исполнитель')+'</b>\n'+esc(x.arguments.evidence||x.arguments.text||''));
+ if(c.rework_pending) work.push('В очереди серверного исполнителя '+(c.code_job?'frello-code':'frello-rework'));
  return fold('list','Автодоработка',work.join('\n\n'))+fold('check','Проверки · '+reviews.length,reviews.join('\n\n'))+fold('info','Было → стало',fields(c,{before:'Было',after:'Стало'}))+
  fold('check','Как проверить',fields(c,{operator_checks:'Действия',acceptance:'Критерии'}))+
  fold('list','Готовность · '+checks.filter(x=>x.startsWith('✓')).length+' / '+checks.length,checks.join('\n'))+
@@ -123,8 +123,9 @@ function snapshot(c,i){
 
  if(a.question){d.recommendation='';d.pending=true;d.decision=null;d.recommendation=a.recommendation||''}
  if(event.action==='cassette_decide'){d.pending=false;d.decision={answer:a.reply||a.choice,question:d.question}}
+ if(event.action==='cassette_code'){d.state='open';d.actor=null;d.code_job=true;d.rework_pending=true}
  if(event.action==='cassette_claim'){d.actor=event.actor;d.state='claimed'}
- if(event.action==='cassette_submit'){d.state='submitted';d.actor=event.actor;d.verifier=d.verdict=null}
+ if(event.action==='cassette_submit'){d.state='submitted';d.rework_pending=false;d.actor=event.actor;d.verifier=d.verdict=null}
  if(event.action==='cassette_verify'){d.state=a.pass?'verified':'open';d.verifier=event.actor;if(!a.pass)d.actor=null}
  }
  return d;

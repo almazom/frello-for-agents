@@ -1,3 +1,4 @@
+mod coder;
 mod deck;
 mod review;
 mod rework;
@@ -48,7 +49,10 @@ async fn main() {
         assert!(
             u.token.len() >= 32
                 && !u.actor.is_empty()
-                && !matches!(u.actor.as_str(), "frello-review" | "frello-rework")
+                && !matches!(
+                    u.actor.as_str(),
+                    "frello-review" | "frello-rework" | "frello-code"
+                )
                 && users[..i]
                     .iter()
                     .all(|other| other.token != u.token && other.actor != u.actor)
@@ -142,6 +146,7 @@ fn tools(ro: bool, may_decide: bool) -> Vec<V> {
             &format!("id revision title human agent acceptance threads info plan question options recommendation {}",deck::META),
             "id revision",
         );
+        add("code","Dispatch your claimed low-risk card to the isolated code runner. Set files to exact allowed paths on creation. Produces a tested patch, never pushes.","id revision","id revision");
         add("note","Append a discussion entry, source or failed approach without losing the lease. Include reason with approach.","id revision text source approach reason","id revision text");
         add(
             "progress",
@@ -337,7 +342,8 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
         }
         return Ok(json!({"items":items,"next":next}));
     }
-    let internal = u.token.is_empty() && u.actor == "frello-rework";
+    let internal =
+        u.token.is_empty() && matches!(u.actor.as_str(), "frello-rework" | "frello-code");
     let mut id = a["id"].as_str().unwrap_or("").to_owned();
     let tx = client.transaction().await.map_err(|_| DB)?;
     if name != "cassette_get" {
@@ -377,7 +383,7 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
             let owner = card["actor"] == u.actor;
             if matches!(
                 name,
-                "cassette_claim" | "cassette_submit" | "cassette_verify"
+                "cassette_claim" | "cassette_submit" | "cassette_verify" | "cassette_code"
             ) && a["pass"] != false
             {
                 let blocked: bool = tx
@@ -457,12 +463,20 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                     if card["state"] == "open"
                         && card["review_escalation"] != true
                         && a.as_object().unwrap().len() > 2 => {}
+                "cassette_code" if card["state"] == "claimed" && active && owner => {
+                    coder::authorize(&key, &card)?;
+                    card["code_job"] = json!(true);
+                    card["rework_pending"] = json!(true);
+                    card["state"] = json!("open");
+                    card["actor"] = V::Null;
+                }
                 "cassette_claim"
                     if card["state"] == "open"
                         || (card["state"] == "claimed" && (!active || owner)) =>
                 {
                     card["rework_pending"] = json!(false);
                     card["retry_requested"] = json!(false);
+                    card["code_job"] = json!(false);
                     card["actor"] = json!(u.actor);
                     card["state"] = json!("claimed");
                     lease = "start";
@@ -509,7 +523,8 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
             card["retry_requested"] = json!(false);
             card["rework_pending"] = json!(true);
         }
-        if name == "cassette_edit" && card["rework_pending"] == true {
+        if name == "cassette_edit" {
+            card["code_job"] = json!(false);
             card["rework_pending"] = json!(false);
         }
         if name == "cassette_create" || name == "cassette_edit" {

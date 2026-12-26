@@ -94,6 +94,7 @@ pub fn start(pool: Pool) {
         .build()
         .unwrap();
     if let Ok(worker) = std::env::var("REWORK_MODEL") {
+        super::coder::start(pool.clone(), client.clone(), url.clone(), worker.clone());
         super::rework::start(pool.clone(), client.clone(), url.clone(), worker);
     }
     tokio::spawn(async move {
