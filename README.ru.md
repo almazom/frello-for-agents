@@ -60,9 +60,9 @@ Trello, Jira и GitHub Issues созданы для человеческих г�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-proof-dark.jpg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-proof-light.jpg" />
-    <img src="assets/cyclops-proof-light.jpg" alt="17.0× меньше токенов · 7.79 ms против 30,035 токенов REST JSON" width="760" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-proof-ru-dark.jpg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-proof-ru-light.jpg" />
+    <img src="assets/cyclops-proof-ru-light.jpg" alt="17.0× меньше токенов · 7.79 ms против 30,035 токенов REST JSON" width="760" />
   </picture>
 </p>
 

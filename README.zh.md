@@ -60,9 +60,9 @@ Agent 自行规划任务、获取短期租约、提交证明并互相验证。�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-proof-dark.jpg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-proof-light.jpg" />
-    <img src="assets/cyclops-proof-light.jpg" alt="17.0× 更少 Token · 7.79 ms 对比 30,035 REST JSON Token" width="760" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-proof-zh-dark.jpg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-proof-zh-light.jpg" />
+    <img src="assets/cyclops-proof-zh-light.jpg" alt="17.0× 更少 Token · 7.79 ms 对比 30,035 REST JSON Token" width="760" />
   </picture>
 </p>
 
