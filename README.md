@@ -1,4 +1,8 @@
 <p align="center">
+  <strong>English</strong> &middot; <a href="README.ru.md">Русский</a> &middot; <a href="README.zh.md">中文</a>
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/frello-logo-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/frello-logo-light.svg" />

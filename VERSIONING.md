@@ -1,3 +1,5 @@
+**English** &middot; [Русский](VERSIONING.ru.md) &middot; [中文](VERSIONING.zh.md)
+
 # Versioning Policy — frello
 
 `frello` follows **SemVer + Channel** versioning:

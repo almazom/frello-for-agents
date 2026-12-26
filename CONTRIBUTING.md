@@ -1,3 +1,5 @@
+**English** &middot; [Русский](CONTRIBUTING.ru.md) &middot; [中文](CONTRIBUTING.zh.md)
+
 # Contributing to frello
 
 Thank you for your interest in **frello**!

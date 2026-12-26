@@ -1,0 +1,91 @@
+[English](CHANGELOG.md) &middot; [Русский](CHANGELOG.ru.md) &middot; **中文**
+
+# 更新日志 — frello
+
+## 1.0.0-alpha.3 (2026-12-26) — KV 缓存友好的 CAPSULE v1 前缀、@UTC 锚点与精简 Agent 语体
+
+**渠道：** alpha · **构建号：** 3 · **标签：** `v1.0.0-alpha.3`
+
+### 通俗说明
+基于 **`posthuman-linguist-expert`** 的 3 轮评审，`CAPSULE v1` 现在将静态任务字段前置（极大提升 KV-cache 命中率），将租约过期时间改为绝对 UTC 锚点 `@MM-DDTHH:MMZ`（替代 `+14m`），并将 `X:dead(...)` 内部分隔符改为 `:` 以消除与 `->` 的冲突。同时，配套的 `agent-communication-style` 技能从 `252` 行（`17.4 KB`）精简至 `49` 行（`2.8 KB`，每次加载**节省 `83.7%` 上下文**），完整旧版已安全归档。
+
+### 技术细节
+- **CAPSULE v1（`src/capsule.rs`、`src/db.rs`、`docs/capsule-dsl.md`）：** `KNOWN:` 前缀（`N: K: G: P: C: KTEST: PARENT`）置于 `DELTA:` 尾部（`S: L: B: DEPS DEAD PATHS`）之前，`(est: N tok)` 移至末尾；新增零依赖 `format_utc_anchor(ms)`；`X:dead(approach: reason@sha:8hex)`。
+- **测试（`src/main.rs`）：** 新增 `test_a3_capsule_known_prefix_stable_and_utc_anchor`，验证租约获取前后静态前缀字节级完全一致。
+
+### 验证清单
+- [x] `cargo test --release` — 17/17 通过（零警告）
+- [x] `i6` 下全部 3 个任务（`l1.frello`、`l1.skills`、`l1.rel`）已在 `frello` 内完成闭环（`sealed=4`）
+
+### 已知限制
+- `alpha.3` 构建目前面向 `aarch64-apple-darwin`；下一步计划为 Linux 交叉编译并推进至 `beta.1`。
+
+---
+
+## 1.0.0-alpha.2 (2026-12-26) — 后人类 Unix 原语与核心去约束化
+
+**渠道：** alpha · **构建号：** 2 · **标签：** `v1.0.0-alpha.2`
+
+### 通俗说明
+移除了 `frello` 核心中残留的人类流程束缚，并加入干净的 Unix 原语：空任务不再默认强加人工 `judge("verified")`，任何角色都不能绕过验证租约检查（`runner`），外部工具（`code-review`、`auto-commit`、记忆库）可通过 `events --since-seq` 与 `cas put/get` 在核心外自由组合。
+
+### 技术细节
+- **清理泄露（`planner.rs`、`leases.rs`、`db.rs`）：** 移除 `seed_node()` 的 `judge("verified")` 默认值；史诗节点缺失 `kill_test` 不再硬阻塞；`ask_human` 接受任意非空分类；移除 `actor_role == "runner"` 绕过逻辑与 `outbox` 中的硬编码英文 `pulse_lines`。
+- **Unix 原语（`main.rs`）：** 新增 `frello events --since-seq <N> [--op <csv>] [--limit <M>]`（升序 NDJSON）、`frello cas put` / `frello cas get <sha256>`、`claim --max-tok`、`sub` 完整 64 位 `sha256` 及统一 `--json` 输出。
+- **纯粹不变量（`leases.rs`、`verifier.rs`）：** `disjoint_actors` 无角色豁免、每次 `verify` 记录 `predicate_hash`、`--base-ref <rev>` 与可选 `--commit-sha <sha>`。
+
+### 验证清单
+- [x] `cargo test --release` — 16/16 通过（零警告）
+- [x] `i5` 下全部 4 个任务（`a2.e1`–`a2.e4`）已在 `frello` 内闭环（`sealed=5`）
+
+---
+
+## 1.0.0-alpha.1 (2026-12-26) — 单文件 Rust 引擎与 Kimi 3.1 Pro 全部 10 项 P0 修复
+
+**渠道：** alpha · **构建号：** 1 · **标签：** `v1.0.0-alpha.1`
+
+### 通俗说明
+单文件 Rust 引擎首个 Alpha 版本（`1.6 MB`，冷启动 `~2.6 ms`，对比 Python `~34 ms`）。完整修复了外部 Kimi 3.1 Pro 审计发现的全部 **10 项 P0 严重问题**。
+
+### 验证清单
+- [x] `cargo test --release` — 13/13 通过（含全部 10 项 Kimi 回归测试与 20 线程并发抢占测试），零警告
+- [x] 与 Python `v0.1.3` 线上数据库 100% 兼容
+
+---
+
+## 0.1.3 (2026-12-26) — 租约归属校验、stdin 限流与 CI 增强
+
+**渠道：** stable · **标签：** `v0.1.3`
+
+### 通俗说明
+在 `v0.1.2` 审计后加固 Python 参考实现：限制 `sub --file -` 读取上限、禁止他人续约或释放租约、`diff<NL` 计入未跟踪文件、新增 `--idemp` 并将基准测试接入 CI。
+
+### 验证清单
+- [x] `python3 -m unittest discover -s tests -v` — 23/23 通过
+
+---
+
+## 0.1.2 (2026-12-26) — 回放完整性与验证锁
+
+**渠道：** stable · **标签：** `v0.1.2`
+
+### 通俗说明
+确保 `seed --task` 写入事件日志、符号链接校验前置到 `resolve()`、新增 `supersede` 与 `abandon` 命令以及按子树统计的 `status <id>`。
+
+---
+
+## 0.1.1 (2026-12-26) — P0 加固、自动封板与可复现基准测试
+
+**渠道：** stable · **标签：** `v0.1.1`
+
+### 通俗说明
+修复首次审计的全部 10 项 P0 问题，支持史诗/意图自动封板，并提供无需外部密钥的可复现基准测试（Token 节省 `17.0×`）。
+
+---
+
+## 0.1.0 (2026-12-26) — 首个公开版本
+
+**渠道：** stable · **标签：** `v0.1.0`
+
+### 通俗说明
+`frello` 首个公开发布版本——专为 AI Agent 打造的超轻量任务追踪器。
