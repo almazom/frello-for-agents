@@ -7,6 +7,7 @@ mod errors;
 mod hooks;
 mod ir;
 mod leases;
+mod mcp;
 mod planner;
 mod predicates;
 mod verifier;
@@ -52,7 +53,7 @@ on_dead_path = []
 "#;
 
 #[derive(Parser)]
-#[command(name = "frello", version = "1.0.0", about = "Post-human issue tracker for AI agents")]
+#[command(name = "frello", version = "1.1.0", about = "Post-human issue tracker for AI agents")]
 struct Cli {
     #[arg(long, global = true)]
     dir: Option<PathBuf>,
@@ -254,6 +255,7 @@ enum Cmd {
     Backup {
         dest: PathBuf,
     },
+    Mcp,
     Doctor,
 }
 
@@ -673,6 +675,12 @@ fn run(cli: Cli) -> Result<i32> {
                     }
                     Ok(0)
                 }
+                Cmd::Mcp => {
+                    let stdin = io::stdin();
+                    let stdout = io::stdout();
+                    mcp::serve_stdio(&db, &cas, stdin.lock(), stdout.lock())?;
+                    Ok(0)
+                }
                 _ => unreachable!(),
             }
         }
@@ -969,6 +977,54 @@ mod tests {
         assert!(c2.contains("L:w1#v1 @"));
         // X:dead uses `:` instead of `->`.
         assert!(c2.contains("X:dead(in_mem_mutex: deadlock)"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_v11_mcp_full_lifecycle() {
+        let dir = std::env::temp_dir().join(format!("frello_mcp_{}", uuid::Uuid::new_v4()));
+        let cas = CASStore::new(dir.join("cas"), dir.clone(), 10_485_760, 100_000_000).unwrap();
+        let db = FrelloDB::open(dir.join("state.db")).unwrap();
+        db.init_schema().unwrap();
+        db.create_node("m1", "task", "mcp test", "", "", "", "", 20000, "low", "", 1000).unwrap();
+        db.recompute_node("m1", 1000).unwrap();
+
+        let init = mcp::handle_request(&db, &cas, &json!({"jsonrpc":"2.0","id":1,"method":"initialize"})).unwrap();
+        assert_eq!(init["result"]["serverInfo"]["name"], "frello");
+
+        let tools = mcp::handle_request(&db, &cas, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 7);
+
+        // Claim as worker-1
+        let c1 = mcp::handle_request(&db, &cas, &json!({
+            "jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"frello_claim","arguments":{"node_id":"m1","actor":"w1"}}
+        })).unwrap();
+        let c1_json: serde_json::Value = serde_json::from_str(c1["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let wf = c1_json["fence"].as_i64().unwrap();
+
+        // Submit proof
+        let s1 = mcp::handle_request(&db, &cas, &json!({
+            "jsonrpc":"2.0","id":4,"method":"tools/call",
+            "params":{"name":"frello_sub","arguments":{"node_id":"m1","fence":wf,"actor":"w1","content":"proof ok","summary":"mcp done"}}
+        })).unwrap();
+        let s1_json: serde_json::Value = serde_json::from_str(s1["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let sub_seq = s1_json["seq"].as_i64().unwrap();
+
+        // Verify as independent actor v1
+        let vc = mcp::handle_request(&db, &cas, &json!({
+            "jsonrpc":"2.0","id":5,"method":"tools/call",
+            "params":{"name":"frello_claim","arguments":{"node_id":"m1","actor":"v1","role":"verify"}}
+        })).unwrap();
+        let vc_json: serde_json::Value = serde_json::from_str(vc["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let vf = vc_json["fence"].as_i64().unwrap();
+
+        let vr = mcp::handle_request(&db, &cas, &json!({
+            "jsonrpc":"2.0","id":6,"method":"tools/call",
+            "params":{"name":"frello_ver","arguments":{"node_id":"m1","actor":"v1","verdict":"pass","fence":vf,"submit_seq":sub_seq}}
+        })).unwrap();
+        let vr_json: serde_json::Value = serde_json::from_str(vr["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(vr_json["state"], "sealed");
         let _ = fs::remove_dir_all(&dir);
     }
 

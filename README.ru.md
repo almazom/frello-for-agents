@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/v1.0.0-0d5cab?style=flat-square" alt="v1.0.0" /></a>
+  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/v1.1.0-0d5cab?style=flat-square" alt="v1.1.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.6%20MB-141413?style=flat-square" alt="Rust 1.6 MB" />
   <img src="https://img.shields.io/badge/start-2.6%20ms-0d5cab?style=flat-square" alt="2.6 ms cold start" />
   <img src="https://img.shields.io/badge/MIT-141413?style=flat-square" alt="MIT" />
@@ -118,6 +118,7 @@ frello status
 ### Подробнее
 
 - [Архитектура и SQLite](docs/ru/architecture.md)
+- [Интеграции и MCP (`frello mcp`)](docs/ru/integrations.md)
 - [Capsule DSL и JSONL IR](docs/ru/capsule-dsl.md)
 - [Строгий шаблон DoD](docs/ru/dod-template.md)
 - [Раскадровка анимации](docs/ru/animation-storyboard.md)

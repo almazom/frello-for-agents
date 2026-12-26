@@ -2,6 +2,28 @@
 
 # Changelog — frello
 
+## 1.1.0 (2026-12-26) — zero-dep `frello mcp`, multi-platform releases & integration recipes
+
+**Channel:** stable · **Tag:** `v1.1.0`
+
+### Plain language
+Added a built-in **MCP server** (`frello mcp`, zero new dependencies, stdio JSON-RPC 2.0) so Claude Code, Cursor, OpenCode, and Codex connect in 30 seconds. Also added automatic macOS + Linux release binaries with `SHA256SUMS.txt` and trilingual integration recipes (`EN` / `RU` / `ZH`).
+
+### Technical
+- **MCP (`src/mcp.rs`, `src/main.rs`):** `initialize`, `ping`, `tools/list`, `tools/call` exposing 7 minimal physics tools (`frello_next`, `frello_claim`, `frello_sub`, `frello_ver`, `frello_capsule`, `frello_status`, `frello_dead`).
+- **Release CI (`.github/workflows/release.yml`):** builds `aarch64-apple-darwin` and `x86_64-unknown-linux-gnu` tarballs + `SHA256SUMS.txt` on `v*` tags.
+- **Docs (`docs/integrations.md`, `docs/ru/`, `docs/zh/`):** 30-second setup snippets for Claude Code, Cursor, OpenCode, Codex, and `AGENTS.md`.
+
+### Verification
+- [x] `cargo test --release` — 18/18 OK (incl. `test_v11_mcp_full_lifecycle`), 0 warnings
+- [x] Live external stdio JSON-RPC 2.0 test in isolated `/tmp` workspace passed (2 workers + 1 verifier)
+- [x] All 4 `i7` tasks (`v11.e1`–`v11.e4`) sealed inside `frello` (`sealed=5`)
+
+### Known limitations
+- `frello mcp` serves one local `.frello/state.db` per process; HTTP/SSE transport is intentionally omitted to stay minimal.
+
+---
+
 ## 1.0.0 (2026-12-26) — stable Rust release, frello for agents rebrand & coral mascot
 
 **Channel:** stable · **Tag:** `v1.0.0`

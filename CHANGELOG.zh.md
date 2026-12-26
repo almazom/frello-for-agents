@@ -2,6 +2,28 @@
 
 # 更新日志 — frello
 
+## 1.1.0 (2026-12-26) — 零依赖 `frello mcp`、macOS/Linux 自动发布与集成指南
+
+**渠道：** stable · **标签：** `v1.1.0`
+
+### 通俗说明
+新增内置 **MCP 服务**（`frello mcp`，零新增依赖，stdio JSON-RPC 2.0），Claude Code、Cursor、OpenCode 与 Codex 30 秒即可接入。同时新增 macOS 与 Linux 自动构建发布流程及 `SHA256SUMS.txt`，并提供三语集成文档（`EN` / `RU` / `ZH`）。
+
+### 技术细节
+- **MCP（`src/mcp.rs`、`src/main.rs`）：** 暴露 7 个纯粹物理原语工具（`frello_next`、`frello_claim`、`frello_sub`、`frello_ver`、`frello_capsule`、`frello_status`、`frello_dead`）。
+- **发布 CI（`.github/workflows/release.yml`）：** 推送 `v*` 标签时自动构建 `aarch64-apple-darwin` 与 `x86_64-unknown-linux-gnu` 并附带 `SHA256SUMS.txt`。
+- **文档（`docs/integrations.md`、`docs/ru/`、`docs/zh/`）：** 30 秒快速接入片段。
+
+### 验证清单
+- [x] `cargo test --release` — 18/18 通过（含 `test_v11_mcp_full_lifecycle`），零警告
+- [x] 独立 `/tmp` 工作区真实 stdio JSON-RPC 多 Agent 演练通过（2 Worker + 1 Verifier）
+- [x] `i7` 下全部 4 个任务（`v11.e1`–`v11.e4`）已在 `frello` 内闭环（`sealed=5`）
+
+### 已知限制
+- `frello mcp` 通过 `stdio` 服务单一本地 `.frello/state.db`（刻意不包含 HTTP/SSE 传输层）。
+
+---
+
 ## 1.0.0 (2026-12-26) — Rust 正式稳定版、frello for agents 品牌升级与统一珊瑚色吉祥物
 
 **渠道：** stable · **标签：** `v1.0.0`

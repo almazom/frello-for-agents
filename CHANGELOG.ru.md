@@ -2,6 +2,28 @@
 
 # История изменений — frello
 
+## 1.1.0 (2026-12-26) — встроенный `frello mcp`, релизные бинари macOS/Linux и рецепты интеграции
+
+**Канал:** stable · **Тег:** `v1.1.0`
+
+### Простым языком
+Добавили встроенный **MCP-сервер** (`frello mcp`, ноль новых зависимостей, `stdio` JSON-RPC 2.0) — Claude Code, Cursor, OpenCode и Codex подключаются за 30 секунд. Плюс автосборка бинарей для **macOS и Linux** с `SHA256SUMS.txt` и трилингвальные рецепты (`EN` / `RU` / `ZH`).
+
+### Технически
+- **MCP (`src/mcp.rs`, `src/main.rs`):** 7 минимальных инструментов физики (`frello_next`, `frello_claim`, `frello_sub`, `frello_ver`, `frello_capsule`, `frello_status`, `frello_dead`).
+- **Release CI (`.github/workflows/release.yml`):** сборка `aarch64-apple-darwin` и `x86_64-unknown-linux-gnu` + `SHA256SUMS.txt` на тегах `v*`.
+- **Документация (`docs/integrations.md`, `docs/ru/`, `docs/zh/`):** готовые сниппеты подключения за 30 секунд.
+
+### Проверка
+- [x] `cargo test --release` — 18/18 OK (включая `test_v11_mcp_full_lifecycle`), 0 warnings
+- [x] Живой внешний прогон `frello mcp` по pipe (2 воркера + 1 верификатор) прошёл без сбоев
+- [x] Все 4 задачи `i7` (`v11.e1`–`v11.e4`) закрыты через сам `frello` (`sealed=5`)
+
+### Известные ограничения
+- `frello mcp` работает поверх локального `.frello/state.db` через `stdio` (без HTTP/SSE).
+
+---
+
 ## 1.0.0 (2026-12-26) — стабильный релиз на Rust, ребрендинг frello for agents и единый маскот
 
 **Канал:** stable · **Тег:** `v1.0.0`

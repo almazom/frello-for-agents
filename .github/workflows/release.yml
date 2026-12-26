@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package tarball & SHA-256
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          OUT="frello-${VER}-${{ matrix.target }}.tar.gz"
+          tar -czf "$OUT" -C "target/${{ matrix.target }}/release" frello
+          shasum -a 256 "$OUT" > "${OUT}.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frello-${{ matrix.target }}
+          path: |
+            frello-*.tar.gz
+            frello-*.tar.gz.sha256
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        run: cat *.sha256 > SHA256SUMS.txt
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" *.tar.gz SHA256SUMS.txt --clobber || \
+          gh release create "${GITHUB_REF_NAME}" *.tar.gz SHA256SUMS.txt --generate-notes
