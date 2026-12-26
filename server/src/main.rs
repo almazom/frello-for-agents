@@ -18,6 +18,8 @@ struct Identity {
     actor: String,
     projects: Vec<String>,
     read_only: bool,
+    #[serde(default)]
+    may_decide: bool,
     token: String,
 }
 #[derive(Clone)]
@@ -92,14 +94,14 @@ async fn ready(State(app): State<App>) -> StatusCode {
     }
     StatusCode::SERVICE_UNAVAILABLE
 }
-fn tools(ro: bool) -> Vec<V> {
+fn tools(ro: bool, may_decide: bool) -> Vec<V> {
     let mut out = vec![];
     let mut add = |name: &str, description: &str, fields: &str, required: &str| {
         let mut props = json!({});
         for k in fields.split_whitespace() {
             props[k] = match k {
                 "revision" | "limit" => json!({"type":"integer","minimum":1}),
-                "threads" => json!({"type":"array","items":{"type":"string"}}),
+                "threads" | "options" | "plan" => json!({"type":"array","items":{"type":"string"}}),
                 "pass" => json!({"type":"boolean"}),
                 _ => json!({"type":"string"}),
             };
@@ -116,16 +118,19 @@ fn tools(ro: bool) -> Vec<V> {
     if !ro {
         add(
             "create",
-            "Open a card. threads contains opaque thread IDs or URLs.",
-            "project title human agent acceptance threads",
+            "Open a card. human is the short outcome, info is context, plan is a list of steps. For a human decision provide question, options (recommended first) and recommendation (reason). threads contains thread IDs or URLs.",
+            "project title human agent acceptance threads info plan question options recommendation",
             "project title",
         );
         add(
             "edit",
             "Patch an open card. Arrays replace previous values.",
-            "id revision title human agent acceptance threads",
+            "id revision title human agent acceptance threads info plan question options recommendation",
             "id revision",
         );
+        if may_decide {
+            add("decide", "Record a human decision on the current question. Supply exactly one offered choice or a free reply.", "id revision choice reply","id revision");
+        }
         add(
             "claim",
             "Acquire an open or expired card for 30 minutes. Owner may renew.",
@@ -180,9 +185,9 @@ async fn rpc(State(app): State<App>, headers: HeaderMap, Json(req): Json<V>) -> 
             json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"frello-server","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
-        "tools/list" => json!({"tools":tools(user.read_only)}),
+        "tools/list" => json!({"tools":tools(user.read_only,user.may_decide)}),
         "tools/call" => {
-            let Some(tool) = tools(user.read_only)
+            let Some(tool) = tools(user.read_only, user.may_decide)
                 .into_iter()
                 .find(|t| t["name"] == p["name"])
             else {
@@ -286,7 +291,27 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
             }
             card["revision"] = json!(a["revision"].as_i64().unwrap() + 1);
             let owner = card["actor"] == u.actor;
+            if card["pending"] == true && name != "cassette_decide" && name != "cassette_edit" {
+                return Err("Waiting for a human decision");
+            }
             match name {
+                "cassette_decide"
+                    if u.may_decide && card["state"] == "open" && card["pending"] == true =>
+                {
+                    let answer = match (a["choice"].as_str(), a["reply"].as_str()) {
+                        (Some(v), None)
+                            if card["options"]
+                                .as_array()
+                                .is_some_and(|xs| xs.contains(&a["choice"])) =>
+                        {
+                            v
+                        }
+                        (None, Some(v)) if !v.trim().is_empty() => v,
+                        _ => return Err("Expected one current option or a nonempty reply"),
+                    };
+                    card["pending"] = json!(false);
+                    card["decision"] = json!({"answer":answer,"question":card["question"],"actor":u.actor,"revision":card["revision"]});
+                }
                 "cassette_edit" if card["state"] == "open" && a.as_object().unwrap().len() > 2 => {}
                 "cassette_claim"
                     if card["state"] == "open"
@@ -319,7 +344,42 @@ async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'st
                 _ => return Err("Invalid state, lease or actor"),
             }
         }
-        for k in ["title", "human", "agent", "acceptance", "threads"] {
+        if name == "cassette_create" || name == "cassette_edit" {
+            if a.get("question").is_some() {
+                let opts = a["options"]
+                    .as_array()
+                    .ok_or("Include options with question")?;
+                if a["question"].as_str().unwrap_or("").trim().is_empty()
+                    || opts.is_empty()
+                    || opts.len() > 8
+                    || opts
+                        .iter()
+                        .any(|o| o.as_str().unwrap_or("").trim().is_empty())
+                    || opts.iter().collect::<std::collections::HashSet<_>>().len() != opts.len()
+                {
+                    return Err("Provide a question and 1-8 distinct options");
+                }
+                card["pending"] = json!(true);
+                card["decision"] = V::Null;
+                card["recommendation"] = json!("");
+            } else if a.get("options").is_some() || a.get("recommendation").is_some() {
+                return Err("Include question with options");
+            } else if !card["decision"].is_null() {
+                return Err("Ask a fresh question before changing an approved card");
+            }
+        }
+        for k in [
+            "title",
+            "human",
+            "agent",
+            "acceptance",
+            "threads",
+            "question",
+            "options",
+            "info",
+            "plan",
+            "recommendation",
+        ] {
             if let Some(v) = a.get(k) {
                 card[k] = v.clone()
             }

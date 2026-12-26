@@ -42,3 +42,13 @@ to distinct trust principals. Tokens are loaded only at startup.
 Run `python3 smoke.py` against a disposable deployment with MCP_URL,
 READER (global read only), WORKER and REVIEWER (smoke-a), OTHER (smoke-b)
 in the process environment. Re-run with the printed card UUID after restart.
+
+## Human decisions
+
+Create or edit with `question`, 1–8 distinct `options` (recommended first),
+and optional `recommendation` to block claims until a decision. `info` is
+supplementary text and `plan` is a list of steps. A writer explicitly given
+`may_decide: true` can use `cassette_decide` with id, revision and either
+`choice` (one offered string) or `reply` (free text). A reply is an instruction
+to interpret, never blanket approval. The card returns to the available queue.
+No external command runs. Changing approved instructions requires a new question.
