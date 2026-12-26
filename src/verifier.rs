@@ -102,6 +102,13 @@ pub fn run_predicates(
     allow_cmd: bool,
     base_ref: Option<&str>,
 ) -> VerifyOutcome {
+    if predicates.is_empty() {
+        return VerifyOutcome {
+            passed: false,
+            reason: "empty_predicate_requires_manual_verify".to_string(),
+            details: vec!["FAIL empty predicate: ver --auto requires at least one predicate".to_string()],
+        };
+    }
     let mut details = Vec::new();
     for p in predicates {
         match p {

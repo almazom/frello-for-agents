@@ -1,10 +1,19 @@
 //! Read-only CAPSULE v1 builder with KV-cache KNOWN/DELTA ordering and UTC anchors.
 
 pub fn estimate_tokens(text: &str) -> usize {
-    let bytes = text.as_bytes();
-    let ascii = bytes.iter().filter(|b| **b < 128).count();
-    let non_ascii = bytes.len() - ascii;
-    ((ascii as f64) / 3.5 + (non_ascii as f64) / 2.0).ceil() as usize
+    let mut ascii = 0usize;
+    let mut cyrillic_or_latin_ext = 0usize;
+    let mut other_unicode = 0usize;
+    for c in text.chars() {
+        if c.is_ascii() {
+            ascii += 1;
+        } else if ('\u{0080}'..='\u{04FF}').contains(&c) {
+            cyrillic_or_latin_ext += 1;
+        } else {
+            other_unicode += 1;
+        }
+    }
+    ((ascii as f64) / 3.5 + (cyrillic_or_latin_ext as f64) / 2.2 + (other_unicode as f64)).ceil() as usize
 }
 
 /// Sanitize single-line DSL field to prevent newline prompt injection (Kimi 3.1 Pro P0).
@@ -70,12 +79,22 @@ pub struct CapsuleDeadPath {
 }
 
 #[derive(Debug, Clone)]
+pub struct CapsuleSubmission {
+    pub submit_seq: i64,
+    pub submitter: String,
+    pub sha256: String,
+    pub summary: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct CapsuleData {
     pub node: CapsuleNode,
     pub lease: Option<CapsuleLease>,
     pub parent: Option<(String, String, String)>,
     pub deps: Vec<CapsuleDepInfo>,
     pub dead_paths: Vec<CapsuleDeadPath>,
+    pub latest_submission: Option<CapsuleSubmission>,
 }
 
 /// Build CAPSULE v1 with static KNOWN prefix first (KV-cache friendly) and volatile DELTA tail last.
@@ -146,6 +165,19 @@ pub fn build_capsule(data: &CapsuleData, max_tokens: usize) -> String {
         estimate_tokens(&all.join("\n"))
     };
 
+    // Proof metadata MUST always be visible to verifiers before optional DEPS.
+    if let Some(ref sub) = data.latest_submission {
+        delta_extra.push("--- PROOF ---".to_string());
+        delta_extra.push(format!(
+            "SUB:seq={} by={} kind={} E:sha:{} (\"{}\")",
+            sub.submit_seq,
+            sanitize_dsl_field(&sub.submitter),
+            sanitize_dsl_field(&sub.kind),
+            sanitize_dsl_field(&sub.sha256),
+            sanitize_dsl_field(&sub.summary)
+        ));
+    }
+
     if let Some((ref pid, ref pgoal, ref ppred)) = data.parent {
         let pline = if ppred.is_empty() {
             format!("N:{pid} | G:{}", sanitize_dsl_field(pgoal))
@@ -167,33 +199,7 @@ pub fn build_capsule(data: &CapsuleData, max_tokens: usize) -> String {
         }
     }
 
-    if !data.deps.is_empty() {
-        let mut sec = vec!["--- DEPS ---".to_string()];
-        for dep in &data.deps {
-            let ev = if dep.evidence_sha.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    " E:sha:{}(\"{}\")",
-                    &dep.evidence_sha[..dep.evidence_sha.len().min(8)],
-                    sanitize_dsl_field(&dep.summary)
-                )
-            };
-            let line = format!("<{} [{}]{}", dep.node_id, dep.state, ev);
-            let mut probe = delta_extra.clone();
-            probe.extend(sec.clone());
-            probe.push(line.clone());
-            if calc_toks(&known_extra, &probe) <= max_tokens {
-                sec.push(line);
-            } else {
-                truncated += 1;
-            }
-        }
-        if sec.len() > 1 {
-            delta_extra.extend(sec);
-        }
-    }
-
+    // Reserve DEAD PATHS before DEPS so failed approaches are never crowded out first.
     if !data.dead_paths.is_empty() {
         let mut sec = vec!["--- DEAD PATHS ---".to_string()];
         for dp in data.dead_paths.iter().take(3) {
@@ -223,6 +229,33 @@ pub fn build_capsule(data: &CapsuleData, max_tokens: usize) -> String {
         }
         if data.dead_paths.len() > 3 {
             truncated += data.dead_paths.len() - 3;
+        }
+    }
+
+    if !data.deps.is_empty() {
+        let mut sec = vec!["--- DEPS ---".to_string()];
+        for dep in &data.deps {
+            let ev = if dep.evidence_sha.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " E:sha:{}(\"{}\")",
+                    &dep.evidence_sha[..dep.evidence_sha.len().min(8)],
+                    sanitize_dsl_field(&dep.summary)
+                )
+            };
+            let line = format!("<{} [{}]{}", dep.node_id, dep.state, ev);
+            let mut probe = delta_extra.clone();
+            probe.extend(sec.clone());
+            probe.push(line.clone());
+            if calc_toks(&known_extra, &probe) <= max_tokens {
+                sec.push(line);
+            } else {
+                truncated += 1;
+            }
+        }
+        if sec.len() > 1 {
+            delta_extra.extend(sec);
         }
     }
 

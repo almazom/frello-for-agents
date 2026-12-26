@@ -2,7 +2,9 @@
 
 # Integrations (30-Second Setup)
 
-`frello mcp` runs a zero-dependency **stdio JSON-RPC 2.0** server over your local `.frello/state.db`. It exposes 7 minimal physics tools (`frello_next`, `frello_claim`, `frello_sub`, `frello_ver`, `frello_capsule`, `frello_status`, `frello_dead`) — zero hardcoded workflows.
+`frello mcp` runs a zero-dependency **stdio JSON-RPC 2.0** server over your local `.frello/state.db`. It exposes 8 minimal physics tools (`frello_next`, `frello_claim`, `frello_sub`, `frello_ver`, `frello_capsule`, `frello_status`, `frello_dead`, `frello_cas_get`) — zero hardcoded workflows. `frello_claim` and `frello_capsule` surface the latest submission (`submit_seq`, `sha256`, `summary`, `submitter`), and `frello_cas_get` lets verifiers inspect the actual proof blob before passing or failing.
+
+> **Token note:** The `17.0×` benchmark measures CLI/in-process payloads. Over MCP, tool schemas add a fixed ~700–900 token one-time overhead to the system prompt (cached across turns).
 
 ## Claude Code / Cursor / OpenCode / Codex (`mcpServers`)
 

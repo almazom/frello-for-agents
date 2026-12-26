@@ -1,6 +1,6 @@
 //! SQLite WAL + FTS5 storage layer (100% schema-compatible with frello Python v0.1.3).
 
-use crate::capsule::{build_capsule, CapsuleData, CapsuleDeadPath, CapsuleDepInfo, CapsuleLease, CapsuleNode};
+use crate::capsule::{build_capsule, CapsuleData, CapsuleDeadPath, CapsuleDepInfo, CapsuleLease, CapsuleNode, CapsuleSubmission};
 use crate::errors::{FrelloError, Result};
 use crate::ir::{validate_node_id, validate_text_limit, VALID_KINDS, VALID_RELS};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -866,6 +866,38 @@ impl FrelloDB {
         Ok(rows.len())
     }
 
+    pub fn latest_submission(&self, node_id: &str) -> Result<Option<CapsuleSubmission>> {
+        let row: Option<(i64, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT seq, actor_id, payload FROM events WHERE node_id = ?1 AND op = 'submit' ORDER BY seq DESC LIMIT 1;",
+                params![node_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((submit_seq, submitter, payload_raw)) = row else {
+            return Ok(None);
+        };
+        let payload: Value = serde_json::from_str(&payload_raw).unwrap_or(Value::Null);
+        let args = payload.get("args").unwrap_or(&Value::Null);
+        let sha256 = args
+            .get("evidence_shas")
+            .and_then(|v| v.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let kind = args.get("kind").and_then(|v| v.as_str()).unwrap_or("artifact").to_string();
+        Ok(Some(CapsuleSubmission {
+            submit_seq,
+            submitter,
+            sha256,
+            summary,
+            kind,
+        }))
+    }
+
     pub fn build_capsule(&self, node_id: &str, max_tokens: usize, cur_ms: i64) -> Result<String> {
         let row = self
             .conn
@@ -987,6 +1019,7 @@ impl FrelloDB {
         };
 
         let dep_ids = deps.iter().map(|d| d.node_id.clone()).collect();
+        let latest_submission = self.latest_submission(node_id)?;
         let data = CapsuleData {
             node: CapsuleNode {
                 id,
@@ -1006,6 +1039,7 @@ impl FrelloDB {
             parent,
             deps,
             dead_paths,
+            latest_submission,
         };
         Ok(build_capsule(&data, max_tokens))
     }

@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/v1.1.0-0d5cab?style=flat-square" alt="v1.1.0" /></a>
+  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.1"><img src="https://img.shields.io/badge/v1.1.1-0d5cab?style=flat-square" alt="v1.1.1" /></a>
   <img src="https://img.shields.io/badge/rust-1.6%20MB-141413?style=flat-square" alt="Rust 1.6 MB" />
   <img src="https://img.shields.io/badge/start-2.6%20ms-0d5cab?style=flat-square" alt="2.6 ms cold start" />
   <img src="https://img.shields.io/badge/MIT-141413?style=flat-square" alt="MIT" />
@@ -85,7 +85,7 @@ Reproducible benchmarks against official Trello REST JSON payloads (`python3 ben
 ### Four rules
 
 - **No board to read.** Agents pull a tiny ~130-token capsule with only what matters.
-- **No self-closing.** One agent submits SHA-256 proof. Another agent verifies it.
+- **No self-closing.** One agent submits SHA-256 proof. Another agent verifies it. *(Cooperative trust boundary: `--actor` is a string identifier designed to catch accidental self-verification and orchestrator bugs, not adversarial spoofing — strict actor isolation belongs to the outer harness.)*
 - **Dead ends stay visible.** Failed approaches are logged so the next agent never repeats them.
 - **Zero lock-in.** One local SQLite file. Zero cloud. Zero external packages.
 
@@ -93,7 +93,7 @@ Reproducible benchmarks against official Trello REST JSON payloads (`python3 ben
 
 ### Try it in 10 seconds
 
-Install the **Rust `v1.1.0`** single binary (`1.7 MB`, `2.6 ms` start) from [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.0) or build with Cargo:
+Install the **Rust `v1.1.1`** single binary (`1.7 MB`, `2.6 ms` start) from [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.1) or build with Cargo:
 
 ```bash
 cargo install --git https://github.com/almazom/frello-for-agents
@@ -107,7 +107,7 @@ Then let any agent run (pass the `fence` and `seq` printed by `claim` / `sub`):
 frello next --ids
 frello claim t1 --actor worker-1
 echo "tests ok" > proof.log
-frello sub t1 --fence 1 --file proof.log --summary "tests pass"
+frello sub t1 --actor worker-1 --fence 1 --file proof.log --summary "tests pass"
 frello claim t1 --actor verifier-1 --role verify
 frello ver t1 --actor verifier-1 --pass --fence 2 --submit-seq 3
 frello status

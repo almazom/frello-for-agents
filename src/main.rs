@@ -53,7 +53,7 @@ on_dead_path = []
 "#;
 
 #[derive(Parser)]
-#[command(name = "frello", version = "1.1.0", about = "Post-human issue tracker for AI agents")]
+#[command(name = "frello", version = env!("CARGO_PKG_VERSION"), about = "Post-human issue tracker for AI agents")]
 struct Cli {
     #[arg(long, global = true)]
     dir: Option<PathBuf>,
@@ -278,6 +278,22 @@ fn find_frello_dir(explicit: Option<&Path>) -> PathBuf {
     cwd.join(".frello")
 }
 
+fn read_allow_autoverify(frello_dir: &Path) -> bool {
+    let cfg = frello_dir.join("config.toml");
+    let Ok(raw) = fs::read_to_string(cfg) else {
+        return false;
+    };
+    for line in raw.lines() {
+        let stripped = line.split('#').next().unwrap_or("").trim();
+        if let Some((k, v)) = stripped.split_once('=') {
+            if k.trim() == "allow_autoverify" {
+                return v.trim().eq_ignore_ascii_case("true");
+            }
+        }
+    }
+    false
+}
+
 fn actor_name(explicit: Option<&str>) -> String {
     if let Some(a) = explicit {
         return a.to_string();
@@ -432,7 +448,8 @@ fn run(cli: Cli) -> Result<i32> {
                             .conn
                             .query_row("SELECT predicate FROM nodes WHERE id = ?1;", params![node_id], |r| r.get(0))?;
                         let preds = predicates::parse_predicates(&pred_raw)?;
-                        let outcome = verifier::run_predicates(&cas.repo_root, &preds, false, base_ref.as_deref());
+                        let allow_cmd = read_allow_autoverify(&fdir);
+                        let outcome = verifier::run_predicates(&cas.repo_root, &preds, allow_cmd, base_ref.as_deref());
                         let verdict = if outcome.passed { "pass" } else { "fail" };
                         let st = verify_node(&db, &node_id, "autoverifier", verdict, &outcome.reason, submit_seq, fence, "verifier", resolved_commit.as_deref())?;
                         if !cli.quiet {
@@ -993,7 +1010,7 @@ mod tests {
         assert_eq!(init["result"]["serverInfo"]["name"], "frello");
 
         let tools = mcp::handle_request(&db, &cas, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
 
         // Claim as worker-1
         let c1 = mcp::handle_request(&db, &cas, &json!({
@@ -1018,6 +1035,18 @@ mod tests {
         })).unwrap();
         let vc_json: serde_json::Value = serde_json::from_str(vc["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         let vf = vc_json["fence"].as_i64().unwrap();
+        assert_eq!(vc_json["submission"]["submit_seq"].as_i64().unwrap(), sub_seq);
+        assert_eq!(vc_json["submission"]["summary"].as_str().unwrap(), "mcp done");
+        let proof_sha = vc_json["submission"]["sha256"].as_str().unwrap().to_string();
+        assert!(vc_json["capsule"].as_str().unwrap().contains("--- PROOF ---"));
+
+        // Verifier inspects actual proof blob via frello_cas_get
+        let blob = mcp::handle_request(&db, &cas, &json!({
+            "jsonrpc":"2.0","id":55,"method":"tools/call",
+            "params":{"name":"frello_cas_get","arguments":{"sha256":proof_sha}}
+        })).unwrap();
+        let blob_json: serde_json::Value = serde_json::from_str(blob["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(blob_json["content"].as_str().unwrap(), "proof ok");
 
         let vr = mcp::handle_request(&db, &cas, &json!({
             "jsonrpc":"2.0","id":6,"method":"tools/call",
@@ -1054,5 +1083,85 @@ mod tests {
     fn test_parse_predicates_rejects_shell_meta() {
         assert!(predicates::parse_predicates("cmd([\"sh;-c\",\"rm\"])==0").is_err());
         assert_eq!(predicates::parse_predicates("diff<120L; all_children_sealed").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn test_v111_ver_auto_rejects_empty_predicate() {
+        let dir = std::env::temp_dir().join(format!("frello_v111_empty_{}", uuid::Uuid::new_v4()));
+        let _ = fs::create_dir_all(&dir);
+        let outcome = verifier::run_predicates(&dir, &[], true, None);
+        assert!(!outcome.passed);
+        assert_eq!(outcome.reason, "empty_predicate_requires_manual_verify");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_v111_ver_auto_reads_config_toml_and_runs_cmd() {
+        let dir = std::env::temp_dir().join(format!("frello_v111_cfg_{}", uuid::Uuid::new_v4()));
+        let fdir = dir.join(".frello");
+        fs::create_dir_all(&fdir).unwrap();
+        assert!(!read_allow_autoverify(&fdir));
+        fs::write(fdir.join("config.toml"), "allow_autoverify = false\n").unwrap();
+        assert!(!read_allow_autoverify(&fdir));
+        fs::write(fdir.join("config.toml"), "# enabled\nallow_autoverify = true\n").unwrap();
+        assert!(read_allow_autoverify(&fdir));
+        let preds = predicates::parse_predicates("cmd([\"true\"])==0").unwrap();
+        let blocked = verifier::run_predicates(&dir, &preds, false, None);
+        assert!(!blocked.passed);
+        let passed = verifier::run_predicates(&dir, &preds, read_allow_autoverify(&fdir), None);
+        assert!(passed.passed);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_v111_capsule_prioritizes_dead_paths_over_deps_cyrillic() {
+        let dir = std::env::temp_dir().join(format!("frello_v111_cap_{}", uuid::Uuid::new_v4()));
+        let _ = fs::create_dir_all(&dir);
+        let db = FrelloDB::open(dir.join("state.db")).unwrap();
+        db.init_schema().unwrap();
+        db.create_node("p1", "intent", "Офлайн очередь событий для агентов", "", "", "", "", 50000, "low", "", 1000).unwrap();
+        for i in 1..=5 {
+            db.create_node(&format!("d{i}"), "task", &format!("Зависимость номер {i} с длинным описанием работы"), "", "", "", "", 50000, "low", "", 1000).unwrap();
+        }
+        db.create_node("ru1", "task", "Реализовать идемпотентную синхронизацию очереди WAL", "", "", "", "", 50000, "low", "", 1000).unwrap();
+        db.add_edge("ru1", "p1", "parent", "", 1000).unwrap();
+        for i in 1..=5 {
+            db.add_edge("ru1", &format!("d{i}"), "depends_on", "", 1000).unwrap();
+        }
+        planner::record_dead_path(&db, "ru1", "поллинг по таймеру", "слишком много блокировок SQLite", "", "", "w1").unwrap();
+        planner::record_dead_path(&db, "ru1", "глобальный мьютекс", "дедлок при ретраях", "", "", "w2").unwrap();
+        let cap = db.build_capsule("ru1", 250, 2000).unwrap();
+        assert!(cap.contains("--- DEAD PATHS ---"), "dead paths missing: {cap}");
+        assert!(cap.contains("поллинг по таймеру"), "first dead path dropped: {cap}");
+        assert!(cap.contains("глобальный мьютекс"), "second dead path dropped: {cap}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_v111_estimate_tokens_cyrillic_not_overpenalized() {
+        let ru = "Привет мир, проверка оценки токенов для кириллицы";
+        let est = capsule::estimate_tokens(ru);
+        // 49 chars -> should be ~22-26 tokens, NOT ~45 tokens
+        assert!(est <= 30, "cyrillic token estimate too high: {est}");
+    }
+
+    #[test]
+    fn test_v111_mcp_capsule_surfaces_submission_metadata() {
+        let dir = std::env::temp_dir().join(format!("frello_v111_subcap_{}", uuid::Uuid::new_v4()));
+        let _ = fs::create_dir_all(&dir);
+        let db = FrelloDB::open(dir.join("state.db")).unwrap();
+        db.init_schema().unwrap();
+        let cas = CASStore::new(dir.join("cas"), dir.clone(), 5 * 1024 * 1024, 50 * 1024 * 1024).unwrap();
+        db.create_node("t1", "task", "check proof", "", "", "", "", 50000, "low", "", 1000).unwrap();
+        db.recompute_node("t1", 1000).unwrap();
+        let now = now_ms();
+        let (f, _) = claim_node(&db, "t1", "w1", "work", 60, false, 250, now).unwrap();
+        let sha = cas.put_bytes(&db, b"real proof body").unwrap();
+        let seq = submit_node(&db, "t1", f, "w1", &[sha.clone()], "all green", "artifact", 0, None, Some(&cas)).unwrap();
+        let cap = db.build_capsule("t1", 250, now + 1).unwrap();
+        assert!(cap.contains(&format!("SUB:seq={seq}")), "missing submit_seq in capsule: {cap}");
+        assert!(cap.contains(&sha), "missing sha256 in capsule: {cap}");
+        assert!(cap.contains("all green"), "missing summary in capsule: {cap}");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

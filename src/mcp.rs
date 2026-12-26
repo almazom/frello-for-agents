@@ -114,6 +114,18 @@ pub fn tool_definitions() -> Value {
                     "actor": { "type": "string", "default": "mcp-agent" }
                 }
             }
+        },
+        {
+            "name": "frello_cas_get",
+            "description": "Read verified proof content from local SHA-256 CAS so verifiers can inspect submitted evidence before passing or failing.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["sha256"],
+                "properties": {
+                    "sha256": { "type": "string" },
+                    "max_bytes": { "type": "integer", "default": 16384 }
+                }
+            }
         }
     ])
 }
@@ -147,7 +159,16 @@ fn call_tool(db: &FrelloDB, cas: &CASStore, name: &str, args: &Value) -> Result<
             let ttl = i("ttl", 900);
             let max_tok = i("max_tok", 250).max(50) as usize;
             let (fence, capsule) = claim_node(db, node_id, actor, role, ttl, true, max_tok, now_ms())?;
-            Ok(json!({"node_id": node_id, "fence": fence, "capsule": capsule}).to_string())
+            let sub = db.latest_submission(node_id)?.map(|sub| {
+                json!({
+                    "submit_seq": sub.submit_seq,
+                    "submitter": sub.submitter,
+                    "sha256": sub.sha256,
+                    "summary": sub.summary,
+                    "kind": sub.kind
+                })
+            });
+            Ok(json!({"node_id": node_id, "fence": fence, "capsule": capsule, "submission": sub}).to_string())
         }
         "frello_sub" => {
             let node_id = s("node_id");
@@ -227,6 +248,23 @@ fn call_tool(db: &FrelloDB, cas: &CASStore, name: &str, args: &Value) -> Result<
             let actor = if s("actor").is_empty() { "mcp-agent" } else { s("actor") };
             record_dead_path(db, node_id, approach, reason, sha, "", actor)?;
             Ok(json!({"ok": true, "node_id": node_id, "approach": approach}).to_string())
+        }
+        "frello_cas_get" => {
+            let sha256 = s("sha256");
+            let max_bytes = i("max_bytes", 16384).clamp(64, 262_144) as usize;
+            let size_bytes = cas.verify_blob_file(db, sha256)?;
+            let path = cas.blob_path(sha256)?;
+            let raw = std::fs::read(&path)?;
+            let truncated = raw.len() > max_bytes;
+            let slice = if truncated { &raw[..max_bytes] } else { &raw[..] };
+            let content = String::from_utf8_lossy(slice).into_owned();
+            Ok(json!({
+                "sha256": sha256,
+                "size_bytes": size_bytes,
+                "truncated": truncated,
+                "content": content
+            })
+            .to_string())
         }
         other => Err(FrelloError::new("ERR_DSL_SYNTAX", format!("unknown mcp tool: {other}"))),
     }

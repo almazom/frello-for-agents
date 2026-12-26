@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/v1.1.0-0d5cab?style=flat-square" alt="v1.1.0" /></a>
+  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.1"><img src="https://img.shields.io/badge/v1.1.1-0d5cab?style=flat-square" alt="v1.1.1" /></a>
   <img src="https://img.shields.io/badge/rust-1.6%20MB-141413?style=flat-square" alt="Rust 1.6 MB" />
   <img src="https://img.shields.io/badge/start-2.6%20ms-0d5cab?style=flat-square" alt="2.6 ms cold start" />
   <img src="https://img.shields.io/badge/MIT-141413?style=flat-square" alt="MIT" />
@@ -85,7 +85,7 @@ Agent 自行规划任务、获取短期租约、提交证明并互相验证。�
 ### 四条铁律
 
 - **无需通读看板。** Agent 只拉取约 90–130 Token 的精简胶囊，只包含关键信息。
-- **禁止自审自关。** 一个 Agent 提交 SHA-256 证据，另一个独立 Agent 负责验证。
+- **禁止自审自关。** 一个 Agent 提交 SHA-256 证据，另一个独立 Agent 负责验证。*（信任边界：`--actor` 是协作式标识字符串，用于防止误自审和编排器缺陷，而非对抗式身份认证；严格的 Agent 隔离由外部编排框架负责。）*
 - **死胡同持久可见。** 失败路径会被记录下来，避免下一个 Agent 重复踩坑。
 - **零外部绑定。** 单个本地 SQLite 文件，零云端依赖，零第三方运行时包。
 
@@ -93,7 +93,7 @@ Agent 自行规划任务、获取短期租约、提交证明并互相验证。�
 
 ### 10 秒上手
 
-从 [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.0) 下载 **Rust `v1.1.0`** 单文件二进制（`1.7 MB`，冷启动 `2.6 ms`），或通过 Cargo 安装：
+从 [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.1) 下载 **Rust `v1.1.1`** 单文件二进制（`1.7 MB`，冷启动 `2.6 ms`），或通过 Cargo 安装：
 
 ```bash
 cargo install --git https://github.com/almazom/frello-for-agents
@@ -107,7 +107,7 @@ frello seed --task "add offline WAL queue without losing data"
 frello next --ids
 frello claim t1 --actor worker-1
 echo "tests ok" > proof.log
-frello sub t1 --fence 1 --file proof.log --summary "tests pass"
+frello sub t1 --actor worker-1 --fence 1 --file proof.log --summary "tests pass"
 frello claim t1 --actor verifier-1 --role verify
 frello ver t1 --actor verifier-1 --pass --fence 2 --submit-seq 3
 frello status

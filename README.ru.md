@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/v1.1.0-0d5cab?style=flat-square" alt="v1.1.0" /></a>
+  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.1"><img src="https://img.shields.io/badge/v1.1.1-0d5cab?style=flat-square" alt="v1.1.1" /></a>
   <img src="https://img.shields.io/badge/rust-1.6%20MB-141413?style=flat-square" alt="Rust 1.6 MB" />
   <img src="https://img.shields.io/badge/start-2.6%20ms-0d5cab?style=flat-square" alt="2.6 ms cold start" />
   <img src="https://img.shields.io/badge/MIT-141413?style=flat-square" alt="MIT" />
@@ -85,7 +85,7 @@ Trello, Jira и GitHub Issues созданы для человеческих г�
 ### Четыре закона
 
 - **Нет доски для чтения.** Агент получает крошечную капсулу (~90–130 токенов) только с тем, что важно.
-- **Нет самозакрытия.** Один агент сдаёт SHA-256 доказательство. Другой агент его проверяет.
+- **Нет самозакрытия.** Один агент сдаёт SHA-256 доказательство. Другой агент его проверяет. *(Граница доверия: `--actor` — кооперативный идентификатор для защиты от случайной самопроверки и багов оркестратора, а не песочница против враждебного агента; строгую изоляцию акторов обеспечивает внешний харнес.)*
 - **Тупики остаются видны.** Провальные подходы записываются, чтобы следующий агент их не повторял.
 - **Ноль привязки.** Один локальный файл SQLite. Ноль облака. Ноль внешних зависимостей.
 
@@ -93,7 +93,7 @@ Trello, Jira и GitHub Issues созданы для человеческих г�
 
 ### Попробуй за 10 секунд
 
-Установи однофайловый **Rust `v1.1.0`** (`1.7 MB`, старт `2.6 ms`) из [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.0) или через Cargo:
+Установи однофайловый **Rust `v1.1.1`** (`1.7 MB`, старт `2.6 ms`) из [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.1) или через Cargo:
 
 ```bash
 cargo install --git https://github.com/almazom/frello-for-agents
@@ -107,7 +107,7 @@ frello seed --task "add offline WAL queue without losing data"
 frello next --ids
 frello claim t1 --actor worker-1
 echo "tests ok" > proof.log
-frello sub t1 --fence 1 --file proof.log --summary "tests pass"
+frello sub t1 --actor worker-1 --fence 1 --file proof.log --summary "tests pass"
 frello claim t1 --actor verifier-1 --role verify
 frello ver t1 --actor verifier-1 --pass --fence 2 --submit-seq 3
 frello status

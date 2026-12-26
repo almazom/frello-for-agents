@@ -2,7 +2,9 @@
 
 # 集成指南（30 秒接入）
 
-`frello mcp` 基于本地 `.frello/state.db` 运行零额外依赖的 **stdio JSON-RPC 2.0** 服务，提供 7 个纯粹的物理原语工具：`frello_next`、`frello_claim`、`frello_sub`、`frello_ver`、`frello_capsule`、`frello_status`、`frello_dead`。
+`frello mcp` 基于本地 `.frello/state.db` 运行零额外依赖的 **stdio JSON-RPC 2.0** 服务，提供 8 个纯粹的物理原语工具：`frello_next`、`frello_claim`、`frello_sub`、`frello_ver`、`frello_capsule`、`frello_status`、`frello_dead`、`frello_cas_get`。`frello_claim` 与 `frello_capsule` 会返回最新提交的 `submit_seq`、`sha256`、`summary` 和 `submitter`，验证者可通过 `frello_cas_get` 直接读取 CAS 证据正文后再给出结论。
+
+> **关于 Token 统计：** `17.0×` 基准衡量的是 CLI/进程内载荷。在 MCP 模式下，8 个工具的 JSON Schema 会为系统提示增加约 700–900 Token 的一次性固定开销（可在多轮间命中缓存）。
 
 ## Claude Code / Cursor / OpenCode / Codex（`mcpServers`）
 

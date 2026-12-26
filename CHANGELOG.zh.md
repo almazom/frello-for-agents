@@ -2,6 +2,26 @@
 
 # 更新日志 — frello
 
+## 1.1.1 (2026-12-26) — 验证完整性补丁（MCP 证据读取、`ver --auto` 修复与死胡同优先级）
+
+**渠道：** stable · **标签：** `v1.1.1`
+
+### 通俗说明
+一次性修复外部代码评审发现的全部 5 个问题：MCP 验证者现在可直接看到提交元数据并通过 `frello_cas_get` 读取证据正文；`ver --auto` 真实读取 `.frello/config.toml` 中的 `allow_autoverify` 且禁止空谓词自动放行；胶囊优先保留死胡同并修正非 ASCII 字符 Token 估算；README 快速上手命令复制粘贴即可跑通。
+
+### 技术细节
+- **MCP（`src/mcp.rs`、`src/db.rs`、`src/capsule.rs`）：** `frello_claim` 与 `CAPSULE v1`（`--- PROOF ---`）返回最新提交信息，并新增第 8 个工具 `frello_cas_get`。
+- **自动验证（`src/main.rs`、`src/verifier.rs`）：** `read_allow_autoverify()` 解析 `.frello/config.toml`；空谓词不再静默返回 `pass`。
+- **胶囊预算（`src/capsule.rs`）：** `--- DEAD PATHS ---` 优先于 `--- DEPS ---` 分配预算；修正 UTF-8/西里尔字符估算偏差。
+- **文档（`README*.md`、`docs/{,ru/,zh/}integrations.md`）：** 补齐 `frello sub` 中的 `--actor worker-1`，并明确说明 `--actor` 协作信任边界及 MCP Schema Token 开销。
+
+### 验证
+- [x] `cargo test --release` — 23/23 通过（含 5 个针对性回归测试），0 警告
+- [x] 在干净临时目录原样跑通 README 快速上手命令
+- [x] 意图 `i8`（`v111.e1`–`v111.e5`）已在 `.frello/state.db` 归档封存
+
+---
+
 ## 1.1.0 (2026-12-26) — 零依赖 `frello mcp`、macOS/Linux 自动发布与集成指南
 
 **渠道：** stable · **标签：** `v1.1.0`

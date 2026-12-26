@@ -2,6 +2,26 @@
 
 # История изменений — frello
 
+## 1.1.1 (2026-12-26) — патч целостности проверки (чтение доказательств в MCP, `ver --auto`, приоритет тупиков)
+
+**Канал:** stable · **Тег:** `v1.1.1`
+
+### Простым языком
+Закрыли все 5 багов из внешнего ревью: верификатор в MCP теперь видит метаданные сдачи и читает само доказательство через `frello_cas_get`, `ver --auto` реально читает `allow_autoverify` из `.frello/config.toml` и запрещает авто-`pass` без предиката, тупики в капсуле идут выше `DEPS` (с честным подсчётом кириллицы), а команды Quickstart из README проходят копипастом без ошибок.
+
+### Технически
+- **MCP (`src/mcp.rs`, `src/db.rs`, `src/capsule.rs`):** `latest_submission()` отдаётся в `frello_claim` и в `CAPSULE v1` (`--- PROOF ---`); добавлен 8-й инструмент `frello_cas_get(sha256, max_bytes)`.
+- **Автопроверка (`src/main.rs`, `src/verifier.rs`):** `read_allow_autoverify()` парсит `.frello/config.toml`; `run_predicates()` на пустом предикате возвращает `fail` (`empty_predicate_requires_manual_verify`).
+- **Капсула (`src/capsule.rs`):** `--- DEAD PATHS ---` резервируется до `--- DEPS ---`; `estimate_tokens()` считает кириллицу по символам, а не по сырым UTF-8 байтам.
+- **Документация (`README*.md`, `docs/{,ru/,zh/}integrations.md`):** добавлен `--actor worker-1` в `frello sub` Quickstart, честно описаны граница доверия `--actor` и overhead схем MCP.
+
+### Проверка
+- [x] `cargo test --release` — 23/23 OK (5 новых регрессионных тестов на все находки), 0 warnings
+- [x] Команды Quickstart прогнаны дословно в чистой папке (`sealed`)
+- [x] Интент `i8` (`v111.e1`–`v111.e5`) запечатан в `.frello/state.db`
+
+---
+
 ## 1.1.0 (2026-12-26) — встроенный `frello mcp`, релизные бинари macOS/Linux и рецепты интеграции
 
 **Канал:** stable · **Тег:** `v1.1.0`

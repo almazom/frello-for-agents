@@ -2,7 +2,9 @@
 
 # Интеграции (подключение за 30 секунд)
 
-`frello mcp` запускает лёгкий **stdio JSON-RPC 2.0** сервер поверх локального `.frello/state.db` (ноль новых зависимостей). Доступно 7 инструментов чистой физики: `frello_next`, `frello_claim`, `frello_sub`, `frello_ver`, `frello_capsule`, `frello_status`, `frello_dead`.
+`frello mcp` запускает лёгкий **stdio JSON-RPC 2.0** сервер поверх локального `.frello/state.db` (ноль новых зависимостей). Доступно 8 инструментов чистой физики: `frello_next`, `frello_claim`, `frello_sub`, `frello_ver`, `frello_capsule`, `frello_status`, `frello_dead`, `frello_cas_get`. `frello_claim` и `frello_capsule` отдают данные последней сдачи (`submit_seq`, `sha256`, `summary`, `submitter`), а `frello_cas_get` позволяет верификатору прочитать само доказательство из CAS до вынесения вердикта.
+
+> **Про токены:** замер `17.0×` относится к CLI/in-process обмену. В режиме MCP схемы 8 инструментов добавляют разовый фиксированный overhead (~700–900 токенов в системном промпте, кэшируется между шагами).
 
 ## Claude Code / Cursor / OpenCode / Codex (`mcpServers`)
 

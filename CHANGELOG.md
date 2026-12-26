@@ -2,6 +2,26 @@
 
 # Changelog — frello
 
+## 1.1.1 (2026-12-26) — verification integrity patch (MCP proof read, `ver --auto`, dead-path priority)
+
+**Channel:** stable · **Tag:** `v1.1.1`
+
+### Plain language
+Closed all 5 verification & ergonomics bugs caught by external code review: MCP verifiers can now inspect submitted proofs directly (`frello_cas_get` + submission metadata in `claim`/`capsule`), `ver --auto` reads `allow_autoverify` from `.frello/config.toml` and refuses to auto-pass empty predicates, dead paths are prioritized above `DEPS` (with accurate Cyrillic/UTF-8 token estimation), and the README Quickstart runs cleanly copy-paste.
+
+### Technical
+- **MCP (`src/mcp.rs`, `src/db.rs`, `src/capsule.rs`):** added `latest_submission()` surfaced in `frello_claim` JSON and `CAPSULE v1` (`--- PROOF ---`), plus new `frello_cas_get` tool (`sha256`, `max_bytes`).
+- **Auto-verifier (`src/main.rs`, `src/verifier.rs`):** `read_allow_autoverify()` now parses `.frello/config.toml`; `run_predicates()` rejects empty predicates (`empty_predicate_requires_manual_verify`) instead of passing silently.
+- **Capsule budget (`src/capsule.rs`):** `--- DEAD PATHS ---` is reserved before `--- DEPS ---`; `estimate_tokens()` uses char-based Cyrillic/Latin-ext weighting instead of raw UTF-8 byte division.
+- **Docs (`README*.md`, `docs/{,ru/,zh/}integrations.md`):** fixed missing `--actor worker-1` in `frello sub` Quickstart; documented cooperative `--actor` trust boundary and MCP schema token overhead.
+
+### Verification
+- [x] `cargo test --release` — 23/23 OK (5 new regression tests covering every external finding), 0 warnings
+- [x] README Quickstart executed verbatim in clean temp directory (`init -> seed -> claim -> sub -> claim verify -> ver -> sealed`)
+- [x] Intent `i8` (`v111.e1`–`v111.e5`) sealed inside `.frello/state.db`
+
+---
+
 ## 1.1.0 (2026-12-26) — zero-dep `frello mcp`, multi-platform releases & integration recipes
 
 **Channel:** stable · **Tag:** `v1.1.0`
