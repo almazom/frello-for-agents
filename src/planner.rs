@@ -16,6 +16,9 @@ pub fn record_dead_path(
     domain_tags: &str,
     actor_id: &str,
 ) -> Result<()> {
+    validate_text_limit("approach", approach, 100)?;
+    validate_text_limit("reason", reason, 100)?;
+    validate_text_limit("domain_tags", domain_tags, 160)?;
     let t = now_ms();
     let tags = if domain_tags.is_empty() {
         db.conn
@@ -66,20 +69,27 @@ pub fn execute_ir_commands(db: &FrelloDB, cmds: &[IRCommand]) -> Result<Vec<Valu
             } else {
                 cmd.actor_id.as_str()
             };
-            if let Some(seq) = db.check_idempotency(norm_actor, cmd.idempotency_key.as_deref())? {
+            let args = &cmd.args;
+            let pay_for_hash = json!({"args": args});
+            let req_hash = FrelloDB::canonical_request_hash(&cmd.op, &cmd.node_id, &pay_for_hash);
+            if let Some(seq) = db.check_idempotency(norm_actor, cmd.idempotency_key.as_deref(), &req_hash)? {
                 out.push(json!({"op": cmd.op, "node_id": cmd.node_id, "seq": seq, "dedup": true}));
                 continue;
             }
-            let args = &cmd.args;
             match cmd.op.as_str() {
                 "seed" => {
                     let goal = args.get("goal").and_then(|v| v.as_str()).unwrap_or("");
                     let pred = args.get("predicate").and_then(|v| v.as_str()).unwrap_or("");
+                    let ktest = args.get("kill_test").and_then(|v| v.as_str()).unwrap_or("");
                     let cons = args.get("constraints").and_then(|v| v.as_str()).unwrap_or("");
+                    let tags = args.get("tags").and_then(|v| v.as_str()).unwrap_or("");
                     let kind = args.get("kind").and_then(|v| v.as_str()).unwrap_or("intent");
+                    let risk = args.get("risk").and_then(|v| v.as_str()).unwrap_or("low");
+                    let rcaps = args.get("required_caps").and_then(|v| v.as_str()).unwrap_or("");
                     let btok = args.get("budget_tok").and_then(|v| v.as_i64()).unwrap_or(50000);
-                    db.create_node(&cmd.node_id, kind, goal, pred, "", cons, "", btok, "low", "", t)?;
-                    let seq = db.append_event(&cmd.node_id, norm_actor, "human", "seed", &json!({"args": args}), t, None, cmd.idempotency_key.as_deref())?;
+                    db.create_node(&cmd.node_id, kind, goal, pred, ktest, cons, tags, btok, risk, rcaps, t)?;
+                    let seq = db.append_event(&cmd.node_id, norm_actor, "human", "seed", &pay_for_hash, t, None, cmd.idempotency_key.as_deref())?;
+                    db.record_idempotency(norm_actor, cmd.idempotency_key.as_deref(), &req_hash, seq, t)?;
                     db.recompute_node(&cmd.node_id, t)?;
                     out.push(json!({"op": "seed", "node_id": cmd.node_id, "seq": seq}));
                 }
@@ -111,8 +121,10 @@ pub fn execute_ir_commands(db: &FrelloDB, cmds: &[IRCommand]) -> Result<Vec<Valu
                         db.recompute_node(cid, t)?;
                         cids.push(cid.to_string());
                     }
-                    let seq = db.append_event(&cmd.node_id, norm_actor, "planner", "grow", &json!({"args": args}), t, None, cmd.idempotency_key.as_deref())?;
+                    let seq = db.append_event(&cmd.node_id, norm_actor, "planner", "grow", &pay_for_hash, t, None, cmd.idempotency_key.as_deref())?;
+                    db.record_idempotency(norm_actor, cmd.idempotency_key.as_deref(), &req_hash, seq, t)?;
                     db.recompute_node(&cmd.node_id, t)?;
+                    db.invalidate_dependents(&cmd.node_id, norm_actor, t)?;
                     out.push(json!({"op": "grow", "node_id": cmd.node_id, "children": cids, "seq": seq}));
                 }
                 "link" => {
@@ -120,9 +132,11 @@ pub fn execute_ir_commands(db: &FrelloDB, cmds: &[IRCommand]) -> Result<Vec<Valu
                     let rel = args.get("rel").and_then(|v| v.as_str()).unwrap();
                     let meta = args.get("meta").and_then(|v| v.as_str()).unwrap_or("");
                     db.add_edge(&cmd.node_id, dst, rel, meta, t)?;
-                    let seq = db.append_event(&cmd.node_id, norm_actor, "planner", "link", &json!({"args": args}), t, None, cmd.idempotency_key.as_deref())?;
+                    let seq = db.append_event(&cmd.node_id, norm_actor, "planner", "link", &pay_for_hash, t, None, cmd.idempotency_key.as_deref())?;
+                    db.record_idempotency(norm_actor, cmd.idempotency_key.as_deref(), &req_hash, seq, t)?;
                     db.recompute_node(&cmd.node_id, t)?;
-                    out.push(json!({"op": "link", "node_id": cmd.node_id, "seq": seq}));
+                    let staled = db.invalidate_dependents(&cmd.node_id, norm_actor, t)?;
+                    out.push(json!({"op": "link", "node_id": cmd.node_id, "staled": staled, "seq": seq}));
                 }
                 "dead" => {
                     record_dead_path(

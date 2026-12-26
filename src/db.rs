@@ -85,7 +85,8 @@ CREATE TABLE IF NOT EXISTS cas_blobs (
     sha256         TEXT PRIMARY KEY,
     uri            TEXT NOT NULL,
     size_bytes     INTEGER NOT NULL,
-    created_at     INTEGER NOT NULL
+    created_at     INTEGER NOT NULL,
+    evicted_at     INTEGER
 );
 CREATE TABLE IF NOT EXISTS evidence (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -99,6 +100,15 @@ CREATE TABLE IF NOT EXISTS evidence (
     UNIQUE(node_id, sha256)
 );
 CREATE INDEX IF NOT EXISTS idx_evidence_node_latest ON evidence(node_id, created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    actor_id        TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    request_sha256  TEXT NOT NULL,
+    event_seq       INTEGER NOT NULL,
+    created_at      INTEGER NOT NULL,
+    PRIMARY KEY (actor_id, idempotency_key)
+);
 
 CREATE TABLE IF NOT EXISTS dead_paths (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -114,15 +124,17 @@ CREATE INDEX IF NOT EXISTS idx_dead_paths_node ON dead_paths(node_id);
 CREATE VIRTUAL TABLE IF NOT EXISTS dead_paths_fts USING fts5(domain_tags, approach, failure_reason);
 
 CREATE TABLE IF NOT EXISTS outbox (
-    id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    delivery_id    TEXT NOT NULL,
-    hook_event     TEXT NOT NULL,
-    payload        TEXT NOT NULL,
-    status         TEXT NOT NULL DEFAULT 'pending',
-    attempts       INTEGER NOT NULL DEFAULT 0,
-    next_retry_at  INTEGER NOT NULL,
-    created_at     INTEGER NOT NULL,
-    last_error     TEXT DEFAULT ''
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    delivery_id      TEXT NOT NULL,
+    hook_event       TEXT NOT NULL,
+    payload          TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'pending',
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    next_retry_at    INTEGER NOT NULL,
+    created_at       INTEGER NOT NULL,
+    last_error       TEXT DEFAULT '',
+    processing_owner TEXT,
+    processing_until INTEGER
 );
 "#;
 
@@ -138,6 +150,7 @@ pub fn fts_quote(term: &str) -> String {
 }
 
 pub struct FrelloDB {
+    #[allow(dead_code)]
     pub db_path: PathBuf,
     pub conn: Connection,
 }
@@ -161,11 +174,32 @@ impl FrelloDB {
     pub fn init_schema(&self) -> Result<()> {
         self.conn.execute_batch("PRAGMA journal_mode = WAL;")?;
         self.conn.execute_batch(SCHEMA_SQL)?;
+        self.ensure_column("cas_blobs", "evicted_at", "INTEGER")?;
+        self.ensure_column("outbox", "processing_owner", "TEXT")?;
+        self.ensure_column("outbox", "processing_until", "INTEGER")?;
         self.conn.execute(
-            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (1, ?1);",
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (2, ?1);",
             params![now_ms()],
         )?;
         Ok(())
+    }
+
+    pub fn ensure_column(&self, table: &str, column: &str, col_def: &str) -> Result<()> {
+        let mut stmt = self.conn.prepare(&format!("PRAGMA table_info({table});"))?;
+        let exists = stmt
+            .query_map([], |r| r.get::<_, String>(1))?
+            .filter_map(|r| r.ok())
+            .any(|name| name == column);
+        if !exists {
+            self.conn
+                .execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {col_def};"), [])?;
+        }
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub fn path(&self) -> &Path {
+        &self.db_path
     }
 
     pub fn next_seq(&self, name: &str) -> Result<i64> {
@@ -187,17 +221,76 @@ impl FrelloDB {
         }
     }
 
-    pub fn check_idempotency(&self, actor_id: &str, key: Option<&str>) -> Result<Option<i64>> {
+    pub fn canonical_request_hash(op: &str, node_id: &str, payload: &Value) -> String {
+        let raw = format!("{op}|{node_id}|{}", serde_json::to_string(payload).unwrap_or_default());
+        let mut hasher = Sha256::new();
+        hasher.update(raw.as_bytes());
+        format!("{:x}", hasher.finalize())
+    }
+
+    pub fn check_idempotency(
+        &self,
+        actor_id: &str,
+        key: Option<&str>,
+        request_hash: &str,
+    ) -> Result<Option<i64>> {
         let Some(k) = key else { return Ok(None) };
-        let row = self
+        let row: Option<(String, i64)> = self
             .conn
             .query_row(
-                "SELECT seq FROM events WHERE actor_id = ?1 AND idempotency_key = ?2;",
+                "SELECT request_sha256, event_seq FROM idempotency_keys WHERE actor_id = ?1 AND idempotency_key = ?2;",
                 params![actor_id, k],
-                |r| r.get::<_, i64>(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        Ok(row)
+        if let Some((stored_hash, seq)) = row {
+            if stored_hash != request_hash {
+                return Err(FrelloError::new(
+                    "ERR_IDEMPOTENCY_CONFLICT",
+                    format!("actor={actor_id} key={k} reused with different payload"),
+                ));
+            }
+            return Ok(Some(seq));
+        }
+        // Fallback compatibility for pre-v1.0 events created without idempotency_keys table.
+        let legacy: Option<(i64, String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT seq, op, node_id, payload FROM events WHERE actor_id = ?1 AND idempotency_key = ?2;",
+                params![actor_id, k],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        if let Some((seq, lop, lnid, lpay)) = legacy {
+            let lval: Value = serde_json::from_str(&lpay).unwrap_or(Value::Null);
+            let lhash = Self::canonical_request_hash(&lop, &lnid, &lval);
+            if lhash != request_hash {
+                return Err(FrelloError::new(
+                    "ERR_IDEMPOTENCY_CONFLICT",
+                    format!("actor={actor_id} key={k} reused with different payload"),
+                ));
+            }
+            return Ok(Some(seq));
+        }
+        Ok(None)
+    }
+
+    pub fn record_idempotency(
+        &self,
+        actor_id: &str,
+        key: Option<&str>,
+        request_hash: &str,
+        event_seq: i64,
+        ts: i64,
+    ) -> Result<()> {
+        let Some(k) = key else { return Ok(()) };
+        self.conn.execute(
+            "INSERT INTO idempotency_keys(actor_id, idempotency_key, request_sha256, event_seq, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(actor_id, idempotency_key) DO NOTHING;",
+            params![actor_id, k, request_hash, event_seq, ts],
+        )?;
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -350,6 +443,10 @@ impl FrelloDB {
     }
 
     pub fn recompute_node(&self, node_id: &str, cur_ms: i64) -> Result<String> {
+        self.recompute_node_as_of(node_id, cur_ms, None)
+    }
+
+    pub fn recompute_node_as_of(&self, node_id: &str, cur_ms: i64, as_of_ts: Option<i64>) -> Result<String> {
         let (kind, goal, pred, risk, budget_tok, fail_count, created_at): (
             String, String, String, String, i64, i64, i64
         ) = self
@@ -362,7 +459,7 @@ impl FrelloDB {
             .optional()?
             .ok_or_else(|| FrelloError::new("ERR_UNKNOWN_NODE", format!("id={node_id}")))?;
 
-        let state = self.evaluate_state(node_id, &kind, &goal, &pred, fail_count, cur_ms)?;
+        let state = self.evaluate_state(node_id, &kind, &goal, &pred, fail_count, cur_ms, as_of_ts)?;
         let prio = self.compute_priority(node_id, &kind, &risk, budget_tok, fail_count, created_at)?;
         self.conn.execute(
             "UPDATE nodes SET computed_state = ?1, priority_score = ?2, updated_at = ?3 WHERE id = ?4;",
@@ -371,6 +468,7 @@ impl FrelloDB {
         Ok(state)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn evaluate_state(
         &self,
         nid: &str,
@@ -379,27 +477,31 @@ impl FrelloDB {
         pred: &str,
         fail_count: i64,
         cur_ms: i64,
+        as_of_ts: Option<i64>,
     ) -> Result<String> {
-        if self.has_row("SELECT 1 FROM events WHERE node_id = ?1 AND op = 'gc_prune' LIMIT 1;", nid)? {
+        let cutoff = as_of_ts.unwrap_or(i64::MAX);
+        if self.has_row_ts("SELECT 1 FROM events WHERE node_id = ?1 AND op = 'gc_prune' AND ts <= ?2 LIMIT 1;", nid, cutoff)? {
             return Ok("archived".to_string());
         }
         if self.has_row("SELECT 1 FROM edges WHERE dst_id = ?1 AND rel = 'supersedes' LIMIT 1;", nid)? {
             return Ok("superseded".to_string());
         }
-        if self.has_row("SELECT 1 FROM events WHERE node_id = ?1 AND op = 'abandon' LIMIT 1;", nid)? {
+        if self.has_row_ts("SELECT 1 FROM events WHERE node_id = ?1 AND op = 'abandon' AND ts <= ?2 LIMIT 1;", nid, cutoff)? {
             return Ok("abandoned".to_string());
         }
 
         let last_claim: i64 = self.conn.query_row(
-            "SELECT COALESCE(MAX(seq), 0) FROM events WHERE node_id = ?1 AND op IN ('claim','stale_cascade');",
-            params![nid],
+            "SELECT COALESCE(MAX(seq), 0) FROM events
+             WHERE node_id = ?1 AND ts <= ?2
+               AND (op = 'stale_cascade' OR (op = 'claim' AND COALESCE(json_extract(payload, '$.args.lease_kind'), 'work') != 'verify'));",
+            params![nid, cutoff],
             |r| r.get(0),
         )?;
         let last_submit_seq: i64 = self
             .conn
             .query_row(
-                "SELECT seq FROM events WHERE node_id = ?1 AND op = 'submit' ORDER BY seq DESC LIMIT 1;",
-                params![nid],
+                "SELECT seq FROM events WHERE node_id = ?1 AND op = 'submit' AND ts <= ?2 ORDER BY seq DESC LIMIT 1;",
+                params![nid, cutoff],
                 |r| r.get(0),
             )
             .optional()?
@@ -407,8 +509,8 @@ impl FrelloDB {
         let last_ver: Option<(i64, String)> = self
             .conn
             .query_row(
-                "SELECT seq, payload FROM events WHERE node_id = ?1 AND op = 'verify' ORDER BY seq DESC LIMIT 1;",
-                params![nid],
+                "SELECT seq, payload FROM events WHERE node_id = ?1 AND op = 'verify' AND ts <= ?2 ORDER BY seq DESC LIMIT 1;",
+                params![nid, cutoff],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
@@ -441,8 +543,8 @@ impl FrelloDB {
                     let ev_hash: Option<String> = self
                         .conn
                         .query_row(
-                            "SELECT inputs_hash FROM evidence WHERE node_id = ?1 ORDER BY created_at DESC, id DESC LIMIT 1;",
-                            params![nid],
+                            "SELECT inputs_hash FROM evidence WHERE node_id = ?1 AND created_at <= ?2 ORDER BY created_at DESC, id DESC LIMIT 1;",
+                            params![nid, cutoff],
                             |r| r.get(0),
                         )
                         .optional()?;
@@ -489,6 +591,11 @@ impl FrelloDB {
         Ok(r.is_some())
     }
 
+    fn has_row_ts(&self, sql: &str, nid: &str, cutoff: i64) -> Result<bool> {
+        let r: Option<i64> = self.conn.query_row(sql, params![nid, cutoff], |r| r.get(0)).optional()?;
+        Ok(r.is_some())
+    }
+
     fn has_unsealed_dep(&self, nid: &str) -> Result<bool> {
         self.has_row(
             "SELECT 1 FROM edges e JOIN nodes d ON d.id = e.dst_id
@@ -524,7 +631,8 @@ impl FrelloDB {
             - (budget_tok as f64 / 10_000.0))
     }
 
-    pub fn stale_cascade(&self, root_id: &str, actor_id: &str, cur_ms: i64) -> Result<Vec<String>> {
+    /// Transitive invalidation of all dependents on any graph/input/verdict change (Kimi #7).
+    pub fn invalidate_dependents(&self, root_id: &str, actor_id: &str, cur_ms: i64) -> Result<Vec<String>> {
         let mut q = VecDeque::new();
         q.push_back(root_id.to_string());
         let mut visited = HashSet::new();
@@ -549,18 +657,213 @@ impl FrelloDB {
                         |r| r.get(0),
                     )
                     .optional()?;
-                if prev.as_deref() == Some("sealed") {
-                    let ns = self.recompute_node(&dep_nid, cur_ms)?;
-                    if ns == "stale" {
-                        let p = serde_json::json!({"cause": cur});
-                        self.append_event(&dep_nid, actor_id, "system", "stale_cascade", &p, cur_ms, None, None)?;
-                        staled.push(dep_nid.clone());
-                    }
+                let ns = self.recompute_node(&dep_nid, cur_ms)?;
+                if prev.as_deref() == Some("sealed") && ns == "stale" {
+                    let p = serde_json::json!({"cause": cur});
+                    self.append_event(&dep_nid, actor_id, "system", "stale_cascade", &p, cur_ms, None, None)?;
+                    staled.push(dep_nid.clone());
                 }
                 q.push_back(dep_nid);
             }
         }
         Ok(staled)
+    }
+
+    pub fn stale_cascade(&self, root_id: &str, actor_id: &str, cur_ms: i64) -> Result<Vec<String>> {
+        self.invalidate_dependents(root_id, actor_id, cur_ms)
+    }
+
+    /// Deterministic replay of the event log up to optional `as_of_ts` (Kimi #4, #5, #6).
+    pub fn rebuild_projections(&self, as_of_ts: Option<i64>) -> Result<usize> {
+        let cutoff = as_of_ts.unwrap_or_else(now_ms);
+        let mut stmt = self.conn.prepare(
+            "SELECT seq, node_id, actor_id, op, fencing_token, payload, ts
+             FROM events
+             WHERE ts <= ?1
+             ORDER BY seq ASC;",
+        )?;
+        let rows: Vec<(i64, String, String, String, Option<i64>, String, i64)> = stmt
+            .query_map(params![cutoff], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        self.conn.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             DELETE FROM leases;
+             DELETE FROM evidence;
+             DELETE FROM edges;
+             DELETE FROM dead_paths;
+             DELETE FROM dead_paths_fts;
+             DELETE FROM nodes_fts;
+             DELETE FROM nodes;
+             PRAGMA foreign_keys = ON;",
+        )?;
+
+        for (_seq, nid, actor, op, fence, raw_pay, ts) in &rows {
+            let pay: Value = serde_json::from_str(raw_pay).unwrap_or(Value::Null);
+            let args = pay.get("args").and_then(|v| v.as_object());
+            match op.as_str() {
+                "seed" => {
+                    let kind = args.and_then(|a| a.get("kind")).and_then(|v| v.as_str()).unwrap_or("intent");
+                    let goal = args.and_then(|a| a.get("goal")).and_then(|v| v.as_str()).unwrap_or("");
+                    let pred = args.and_then(|a| a.get("predicate")).and_then(|v| v.as_str()).unwrap_or("");
+                    let ktest = args.and_then(|a| a.get("kill_test")).and_then(|v| v.as_str()).unwrap_or("");
+                    let cons = args.and_then(|a| a.get("constraints")).and_then(|v| v.as_str()).unwrap_or("");
+                    let tags = args.and_then(|a| a.get("tags")).and_then(|v| v.as_str()).unwrap_or("");
+                    let btok = args.and_then(|a| a.get("budget_tok")).and_then(|v| v.as_i64()).unwrap_or(50000);
+                    let risk = args.and_then(|a| a.get("risk")).and_then(|v| v.as_str()).unwrap_or("low");
+                    let rcaps = args.and_then(|a| a.get("required_caps")).and_then(|v| v.as_str()).unwrap_or("");
+                    let _ = self.create_node(nid, kind, goal, pred, ktest, cons, tags, btok, risk, rcaps, *ts);
+                }
+                "grow" => {
+                    if let Some(children) = args.and_then(|a| a.get("children")).and_then(|v| v.as_array()) {
+                        for ch in children {
+                            if let Some(o) = ch.as_object() {
+                                let cid = o.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                                if cid.is_empty() { continue; }
+                                let _ = self.create_node(
+                                    cid,
+                                    o.get("kind").and_then(|v| v.as_str()).unwrap_or("task"),
+                                    o.get("goal").and_then(|v| v.as_str()).unwrap_or(""),
+                                    o.get("predicate").and_then(|v| v.as_str()).unwrap_or(""),
+                                    o.get("kill_test").and_then(|v| v.as_str()).unwrap_or(""),
+                                    o.get("constraints").and_then(|v| v.as_str()).unwrap_or(""),
+                                    o.get("tags").and_then(|v| v.as_str()).unwrap_or(""),
+                                    o.get("budget_tok").and_then(|v| v.as_i64()).unwrap_or(50000),
+                                    o.get("risk").and_then(|v| v.as_str()).unwrap_or("low"),
+                                    o.get("required_caps").and_then(|v| v.as_str()).unwrap_or(""),
+                                    *ts,
+                                );
+                                let _ = self.conn.execute(
+                                    "INSERT OR IGNORE INTO edges(src_id, dst_id, rel, meta, created_at) VALUES (?1, ?2, 'parent', '', ?3);",
+                                    params![cid, nid, *ts],
+                                );
+                            }
+                        }
+                    }
+                }
+                "link" => {
+                    let dst = args.and_then(|a| a.get("dst_id")).and_then(|v| v.as_str()).unwrap_or("");
+                    let rel = args.and_then(|a| a.get("rel")).and_then(|v| v.as_str()).unwrap_or("");
+                    let meta = args.and_then(|a| a.get("meta")).and_then(|v| v.as_str()).unwrap_or("");
+                    if !dst.is_empty() && !rel.is_empty() {
+                        let _ = self.conn.execute(
+                            "INSERT OR IGNORE INTO edges(src_id, dst_id, rel, meta, created_at) VALUES (?1, ?2, ?3, ?4, ?5);",
+                            params![nid, dst, rel, meta, *ts],
+                        );
+                    }
+                }
+                "claim" => {
+                    let ttl_sec = args.and_then(|a| a.get("ttl_sec")).and_then(|v| v.as_i64()).unwrap_or(300);
+                    let lkind = args.and_then(|a| a.get("lease_kind")).and_then(|v| v.as_str()).unwrap_or("work");
+                    let exp = *ts + ttl_sec * 1000;
+                    if let Some(f) = fence {
+                        let _ = self.conn.execute(
+                            "INSERT OR REPLACE INTO leases(node_id, holder_id, lease_kind, fencing_token, acquired_at, heartbeat_at, expires_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6);",
+                            params![nid, actor, lkind, f, *ts, exp],
+                        );
+                    }
+                }
+                "heartbeat" => {
+                    if let (Some(f), Some(new_exp)) = (fence, args.and_then(|a| a.get("expires_at")).and_then(|v| v.as_i64())) {
+                        let _ = self.conn.execute(
+                            "UPDATE leases SET heartbeat_at = ?1, expires_at = ?2 WHERE node_id = ?3 AND fencing_token = ?4;",
+                            params![*ts, new_exp, nid, f],
+                        );
+                    }
+                }
+                "yield" | "lease_expired" => {
+                    let _ = self.conn.execute("DELETE FROM leases WHERE node_id = ?1;", params![nid]);
+                }
+                "submit" => {
+                    let _ = self.conn.execute("DELETE FROM leases WHERE node_id = ?1 AND lease_kind = 'work';", params![nid]);
+                    let summary = args.and_then(|a| a.get("summary")).and_then(|v| v.as_str()).unwrap_or("");
+                    let ekind = args.and_then(|a| a.get("kind")).and_then(|v| v.as_str()).unwrap_or("log");
+                    let ihash = args.and_then(|a| a.get("inputs_hash")).and_then(|v| v.as_str()).unwrap_or("");
+                    if let Some(shas) = args.and_then(|a| a.get("evidence_shas")).and_then(|v| v.as_array()) {
+                        for sv in shas {
+                            if let Some(sha) = sv.as_str() {
+                                // Only insert if cas_blobs row exists (tombstones stay intact per Kimi #6).
+                                let _ = self.conn.execute(
+                                    "INSERT OR IGNORE INTO evidence(node_id, sha256, kind, summary, inputs_hash, created_by, created_at)
+                                     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE EXISTS (SELECT 1 FROM cas_blobs WHERE sha256 = ?2);",
+                                    params![nid, sha, ekind, summary, ihash, actor, *ts],
+                                );
+                            }
+                        }
+                    }
+                }
+                "verify" => {
+                    let _ = self.conn.execute("DELETE FROM leases WHERE node_id = ?1 AND lease_kind = 'verify';", params![nid]);
+                    let verdict = args.and_then(|a| a.get("verdict")).and_then(|v| v.as_str()).unwrap_or("");
+                    if verdict == "fail" {
+                        let _ = self.conn.execute("UPDATE nodes SET fail_count = fail_count + 1 WHERE id = ?1;", params![nid]);
+                    }
+                }
+                "dead" => {
+                    let approach = args.and_then(|a| a.get("approach")).and_then(|v| v.as_str()).unwrap_or("");
+                    let reason = args.and_then(|a| a.get("reason")).and_then(|v| v.as_str()).unwrap_or("");
+                    let tags = args.and_then(|a| a.get("domain_tags")).and_then(|v| v.as_str()).unwrap_or("");
+                    let esha = args.and_then(|a| a.get("evidence_sha")).and_then(|v| v.as_str()).unwrap_or("");
+                    let _ = self.conn.execute(
+                        "INSERT OR IGNORE INTO dead_paths(node_id, domain_tags, approach, failure_reason, evidence_sha, created_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6);",
+                        params![nid, tags, approach, reason, esha, *ts],
+                    );
+                    let _ = self.conn.execute(
+                        "INSERT INTO dead_paths_fts(domain_tags, approach, failure_reason) VALUES (?1, ?2, ?3);",
+                        params![tags, approach, reason],
+                    );
+                }
+                "supersede" => {
+                    let new_id = args.and_then(|a| a.get("new_id")).and_then(|v| v.as_str()).unwrap_or("");
+                    let goal = args.and_then(|a| a.get("goal")).and_then(|v| v.as_str()).unwrap_or("");
+                    let pred = args.and_then(|a| a.get("predicate")).and_then(|v| v.as_str()).unwrap_or("");
+                    let reason = args.and_then(|a| a.get("reason")).and_then(|v| v.as_str()).unwrap_or("");
+                    if !new_id.is_empty() {
+                        let _ = self.create_node(new_id, "task", goal, pred, "", "", "", 50000, "low", "", *ts);
+                        let _ = self.conn.execute(
+                            "INSERT OR IGNORE INTO edges(src_id, dst_id, rel, meta, created_at) VALUES (?1, ?2, 'supersedes', ?3, ?4);",
+                            params![new_id, nid, reason, *ts],
+                        );
+                    }
+                }
+                "human_choice" => {
+                    let qtext = args.and_then(|a| a.get("question_text")).and_then(|v| v.as_str()).unwrap_or("");
+                    let cat = args.and_then(|a| a.get("category")).and_then(|v| v.as_str()).unwrap_or("");
+                    let opt = args.and_then(|a| a.get("options")).and_then(|v| v.as_str()).unwrap_or("");
+                    let ptask = args.and_then(|a| a.get("parent_task_id")).and_then(|v| v.as_str()).unwrap_or("");
+                    let _ = self.create_node(nid, "question", qtext, "judge(\"human_answered\")", "", opt, cat, 50000, "low", "", *ts);
+                    if !ptask.is_empty() {
+                        let _ = self.conn.execute(
+                            "INSERT OR IGNORE INTO edges(src_id, dst_id, rel, meta, created_at) VALUES (?1, ?2, 'depends_on', ?3, ?4);",
+                            params![ptask, nid, format!("human_choice:{cat}"), *ts],
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let mut nstmt = self.conn.prepare("SELECT id FROM nodes ORDER BY created_at ASC;")?;
+        let nids: Vec<String> = nstmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        // Two passes so parents and dependents converge deterministically.
+        for _ in 0..2 {
+            for nid in &nids {
+                let _ = self.recompute_node_as_of(nid, cutoff, as_of_ts);
+            }
+        }
+        Ok(rows.len())
     }
 
     pub fn build_capsule(&self, node_id: &str, max_tokens: usize, cur_ms: i64) -> Result<String> {

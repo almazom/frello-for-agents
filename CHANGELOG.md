@@ -1,5 +1,35 @@
 # Changelog — frello
 
+## 1.0.0-alpha.1 (2026-12-26) — single-binary Rust engine & all 10 Kimi 3.1 Pro P0 fixes
+
+**Channel:** alpha · **Build:** 1 · **Tag:** `v1.0.0-alpha.1`
+
+### Простым языком
+Первая альфа однофайлового движка `frello` на Rust (`1.6 MB`, старт за `~2.2 ms` вместо `~35 ms` на Python). Вместе с портом закрыты все **10 критических (P0) замечаний** от внешнего аудита Kimi 3.1 Pro: теперь нельзя сдать задачу без реального файла-доказательства, нельзя переписать чужой вердикт без `verify`-аренды, повторный `idempotency_key` с другими данными даёт явную ошибку, а восстановление из журнала событий честно хранит все поля и не ломается после чистки CAS.
+
+### Технически
+- **Kimi #1 (`leases.rs`, `db.rs`):** `verify_node()` требует активную `verify`-аренду, `holder_id == actor_id`, `fencing_token`, состояние `verifying` и compare-and-swap по `expected_submit_seq`; в `evaluate_state()` `last_claim` исключает `lease_kind='verify'`.
+- **Kimi #2 (`ir.rs`, `cas.rs`, `leases.rs`):** запрещён пустой `evidence_shas`; `CASStore::verify_blob_file()` проверяет наличие файла, размер и SHA-256; вердикт привязан к evidence конкретного `submit`.
+- **Kimi #3 (`leases.rs`, `errors.rs`):** `submit_node()` проверяет `holder_id == actor_id` (`ERR_LEASE_OWNER_MISMATCH`) до любой обработки.
+- **Kimi #4–#5 (`db.rs`, `leases.rs`, `planner.rs`):** события `seed` хранят полный канонический набор полей; `heartbeat` пишется в `events`; `rebuild_projections(as_of_ts)` фильтрует все запросы состояния по `ts <= cutoff`.
+- **Kimi #6 (`cas.rs`, `db.rs`):** добавлена колонка `cas_blobs.evicted_at`; `evict_archived()` удаляет только файл на диске, оставляя `cas_blobs` и `evidence` как tombstone для безопасного replay.
+- **Kimi #7 (`db.rs`, `planner.rs`, `leases.rs`):** единый транзитивный `invalidate_dependents()` при `link`, `grow` и `verify` (`pass`/`fail`).
+- **Kimi #8 (`hooks.rs`, `db.rs`):** `processing_owner` + `processing_until` для восстановления зависших `processing`-записей и перехват `spawn_error` с уходом в retry/DLQ; добавлены `frello gc`, `frello outbox`, `frello rebuild`, `frello events export`.
+- **Kimi #9 (`db.rs`, `planner.rs`, `leases.rs`):** таблица `idempotency_keys` с `request_sha256` и ошибкой `ERR_IDEMPOTENCY_CONFLICT`.
+- **Kimi #10 (`ir.rs`, `capsule.rs`, `planner.rs`):** запрет управляющих символов (`c.is_control()`) на всех входах IR и в `record_dead_path()`, санитизация `\r`/`\n` в `CAPSULE v1`.
+- **AutoVerifier (`verifier.rs`):** песочница `shell=false`, проверка `is_symlink()` до `canonicalize()`, учёт untracked-файлов в `diff<NL`.
+
+### Проверка
+- [x] `cargo test --release` — 13/13 OK (включая все 10 regression-тестов Kimi 3.1 Pro и 20-поточную гонку `claim`), 0 warnings
+- [x] `cargo build --release` — бинарь `1.6 MB` (`aarch64-apple-darwin`)
+- [x] `frello doctor --json` и `frello status i3` на живой БД Python `v0.1.3` — совместимость 100%
+
+### Известные ограничения
+- Это `alpha.1` сборка на Rust; Python-референс (`v0.1.3`) пока остаётся в репозитории рядом до перехода в `beta.1`.
+- Кросс-сборки Linux/Homebrew tap и `frello trust` планируются на `1.0.0-alpha.2` / `beta.1`.
+
+---
+
 ## 0.1.3 (2026-12-26) — lease ownership, bounded stdin, CI & full test coverage
 
 **Channel:** stable · **Tag:** `v0.1.3`

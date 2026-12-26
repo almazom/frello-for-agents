@@ -1,10 +1,11 @@
 //! Atomic leases, fencing tokens, role-aware pull queue, and independent verification.
 
+use crate::cas::CASStore;
 use crate::db::{now_ms, FrelloDB};
 use crate::errors::{FrelloError, Result};
 use crate::ir::{validate_sha256, validate_text_limit};
 use rusqlite::{params, OptionalExtension};
-use serde_json::json;
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -219,6 +220,9 @@ pub fn heartbeat_node(db: &FrelloDB, node_id: &str, fence: i64, extend_sec: i64,
     if changed == 0 {
         return Err(FrelloError::new("ERR_STALE_FENCE", format!("node={node_id} got=v{fence}")));
     }
+    // Persist heartbeat event so replay restores extended lease TTL (Kimi #4).
+    let p = json!({"args": {"extend_sec": extend_sec, "expires_at": new_exp}});
+    db.append_event(node_id, actor_id, "worker", "heartbeat", &p, t, Some(fence), None)?;
     Ok(new_exp)
 }
 
@@ -267,6 +271,7 @@ pub fn submit_node(
     kind: &str,
     tokens_used: i64,
     idemp: Option<&str>,
+    cas: Option<&CASStore>,
 ) -> Result<i64> {
     if evidence_shas.is_empty() {
         return Err(FrelloError::new("ERR_EMPTY_EVIDENCE", format!("node={node_id}")));
@@ -276,17 +281,13 @@ pub fn submit_node(
         validate_sha256(s)?;
     }
     let t = now_ms();
+    let payload_for_hash = json!({"args": {"evidence_shas": evidence_shas, "summary": summary, "kind": kind}});
+    let req_hash = FrelloDB::canonical_request_hash("submit", node_id, &payload_for_hash);
+
     db.conn.execute_batch("BEGIN IMMEDIATE;")?;
     let res = (|| -> Result<i64> {
-        if let Some(prev_seq) = db
-            .conn
-            .query_row(
-                "SELECT seq FROM events WHERE node_id = ?1 AND op = 'submit' AND fencing_token = ?2 ORDER BY seq DESC LIMIT 1;",
-                params![node_id, fence],
-                |r| r.get::<_, i64>(0),
-            )
-            .optional()?
-        {
+        // Kimi #3: check idempotency strictly by (actor_id, key, request_hash) — never by bare fence.
+        if let Some(prev_seq) = db.check_idempotency(actor_id, idemp, &req_hash)? {
             return Ok(prev_seq);
         }
         let lease: Option<(i64, String, i64)> = db
@@ -298,8 +299,33 @@ pub fn submit_node(
             )
             .optional()?;
         match lease {
-            Some((f, h, exp)) if f == fence && h == actor_id && exp > t => {}
+            Some((f, h, exp)) if f == fence && exp > t => {
+                if h != actor_id {
+                    return Err(FrelloError::new(
+                        "ERR_LEASE_OWNER_MISMATCH",
+                        format!("node={node_id} holder={h} actor={actor_id}"),
+                    ));
+                }
+            }
             _ => return Err(FrelloError::new("ERR_STALE_FENCE", format!("node={node_id} got=v{fence}"))),
+        }
+        // Kimi #2: verify every referenced CAS blob exists (and matches size + SHA-256 on disk).
+        for sha in evidence_shas {
+            if let Some(store) = cas {
+                store.verify_blob_file(db, sha)?;
+            } else {
+                let exists: Option<i64> = db
+                    .conn
+                    .query_row(
+                        "SELECT 1 FROM cas_blobs WHERE sha256 = ?1 AND evicted_at IS NULL;",
+                        params![sha],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if exists.is_none() {
+                    return Err(FrelloError::new("ERR_CAS_CORRUPT", format!("missing or evicted cas blob: {sha}")));
+                }
+            }
         }
         db.conn.execute("DELETE FROM leases WHERE node_id = ?1 AND lease_kind = 'work';", params![node_id])?;
         if tokens_used > 0 {
@@ -311,13 +337,15 @@ pub fn submit_node(
         let ihash = db.compute_inputs_hash(node_id)?;
         for sha in evidence_shas {
             db.conn.execute(
-                "INSERT OR IGNORE INTO evidence(node_id, sha256, kind, summary, inputs_hash, created_by, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);",
+                "INSERT INTO evidence(node_id, sha256, kind, summary, inputs_hash, created_by, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(node_id, sha256) DO UPDATE SET kind = excluded.kind, summary = excluded.summary, inputs_hash = excluded.inputs_hash, created_by = excluded.created_by, created_at = excluded.created_at;",
                 params![node_id, sha, kind, summary, ihash, actor_id, t],
             )?;
         }
         let p = json!({"args": {"evidence_shas": evidence_shas, "summary": summary, "kind": kind, "inputs_hash": ihash}});
         let seq = db.append_event(node_id, actor_id, "worker", "submit", &p, t, Some(fence), idemp)?;
+        db.record_idempotency(actor_id, idemp, &req_hash, seq, t)?;
         db.recompute_node(node_id, t)?;
         Ok(seq)
     })();
@@ -333,6 +361,7 @@ pub fn submit_node(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn verify_node(
     db: &FrelloDB,
     node_id: &str,
@@ -340,6 +369,7 @@ pub fn verify_node(
     verdict: &str,
     reason: &str,
     expected_submit_seq: Option<i64>,
+    verify_fence: Option<i64>,
     actor_role: &str,
 ) -> Result<String> {
     if verdict != "pass" && verdict != "fail" {
@@ -349,36 +379,89 @@ pub fn verify_node(
     let t = now_ms();
     db.conn.execute_batch("BEGIN IMMEDIATE;")?;
     let res = (|| -> Result<String> {
-        let sub_row: Option<(i64, String)> = db
+        let cur_state: String = db
+            .conn
+            .query_row("SELECT computed_state FROM nodes WHERE id = ?1;", params![node_id], |r| r.get(0))
+            .optional()?
+            .ok_or_else(|| FrelloError::new("ERR_UNKNOWN_NODE", format!("id={node_id}")))?;
+        if cur_state != "verifying" {
+            return Err(FrelloError::new(
+                "ERR_STALE_FENCE",
+                format!("node={node_id} state={cur_state} expected=verifying"),
+            ));
+        }
+
+        let sub_row: Option<(i64, String, String)> = db
             .conn
             .query_row(
-                "SELECT seq, actor_id FROM events WHERE node_id = ?1 AND op = 'submit' ORDER BY seq DESC LIMIT 1;",
+                "SELECT seq, actor_id, payload FROM events WHERE node_id = ?1 AND op = 'submit' ORDER BY seq DESC LIMIT 1;",
                 params![node_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let Some((sub_seq, sub_actor)) = sub_row else {
+        let Some((sub_seq, sub_actor, sub_raw)) = sub_row else {
             return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("node={node_id} has no submit")));
         };
+        let sub_json: Value = serde_json::from_str(&sub_raw).unwrap_or(Value::Null);
+        let sub_shas: Vec<String> = sub_json
+            .pointer("/args/evidence_shas")
+            .and_then(|v| v.as_array())
+            .map(|arr| arr.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        if sub_shas.is_empty() {
+            return Err(FrelloError::new("ERR_EMPTY_EVIDENCE", format!("submit seq={sub_seq} has no evidence")));
+        }
+
+        // Kimi #1: compare-and-swap against expected submit_seq.
         if let Some(exp_seq) = expected_submit_seq {
             if sub_seq != exp_seq {
                 return Err(FrelloError::new("ERR_STALE_FENCE", format!("expected_submit_seq={exp_seq} cur={sub_seq}")));
             }
         }
+        // Only one final verdict per submit_seq.
+        let already_verified: Option<i64> = db
+            .conn
+            .query_row(
+                "SELECT seq FROM events WHERE node_id = ?1 AND op = 'verify' AND seq > ?2 LIMIT 1;",
+                params![node_id, sub_seq],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if already_verified.is_some() {
+            return Err(FrelloError::new("ERR_STALE_FENCE", format!("submit seq={sub_seq} already verified")));
+        }
+
         if actor_role != "runner" && sub_actor == actor_id {
             return Err(FrelloError::new("ERR_SELF_VERIFY_FORBIDDEN", format!("node={node_id} actor={actor_id}")));
         }
-        let vlease: Option<(String, i64)> = db
-            .conn
-            .query_row(
-                "SELECT holder_id, expires_at FROM leases WHERE node_id = ?1 AND lease_kind = 'verify';",
-                params![node_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        if let Some((vh, vexp)) = vlease {
-            if vexp > t && vh != actor_id {
-                return Err(FrelloError::new("ERR_ALREADY_CLAIMED", format!("verify_holder={vh}")));
+
+        // Kimi #1: require active verify-lease with matching holder and fencing_token.
+        if actor_role != "runner" {
+            let vlease: Option<(String, i64, i64)> = db
+                .conn
+                .query_row(
+                    "SELECT holder_id, fencing_token, expires_at FROM leases WHERE node_id = ?1 AND lease_kind = 'verify';",
+                    params![node_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            match vlease {
+                Some((vh, vf, vexp)) if vexp > t => {
+                    if vh != actor_id {
+                        return Err(FrelloError::new("ERR_LEASE_OWNER_MISMATCH", format!("verify_holder={vh}")));
+                    }
+                    if let Some(req_f) = verify_fence {
+                        if req_f != vf {
+                            return Err(FrelloError::new("ERR_STALE_FENCE", format!("expected_fence=v{vf} got=v{req_f}")));
+                        }
+                    }
+                }
+                _ => {
+                    return Err(FrelloError::new(
+                        "ERR_VERIFY_LEASE_REQUIRED",
+                        format!("node={node_id} actor={actor_id}"),
+                    ));
+                }
             }
         }
         db.conn.execute("DELETE FROM leases WHERE node_id = ?1 AND lease_kind = 'verify';", params![node_id])?;
@@ -393,26 +476,28 @@ pub fn verify_node(
                 .unwrap_or_default();
             db.conn.execute(
                 "INSERT OR IGNORE INTO dead_paths(node_id, domain_tags, approach, failure_reason, evidence_sha, created_at)
-                 VALUES (?1, ?2, ?3, ?4, '', ?5);",
-                params![node_id, tags, approach, rtext, t],
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6);",
+                params![node_id, tags, approach, rtext, sub_shas[0], t],
             )?;
             db.conn.execute(
                 "INSERT INTO dead_paths_fts(domain_tags, approach, failure_reason) VALUES (?1, ?2, ?3);",
                 params![tags, approach, rtext],
             )?;
         } else {
-            db.conn.execute("UPDATE evidence SET inputs_hash = ?1 WHERE node_id = ?2;", params![ihash, node_id])?;
-        }
-        let p = json!({"args": {"verdict": verdict, "reason": reason, "inputs_hash": ihash}});
-        db.append_event(node_id, actor_id, actor_role, "verify", &p, t, None, None)?;
-        let st = db.recompute_node(node_id, t)?;
-        if verdict == "pass" {
-            let mut dstmt = db.conn.prepare("SELECT src_id FROM edges WHERE dst_id = ?1 AND rel = 'depends_on';")?;
-            let deps: Vec<String> = dstmt.query_map(params![node_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-            for d in deps {
-                db.recompute_node(&d, t)?;
+            // Bind inputs_hash strictly to the verified submit's evidence blobs (Kimi #2).
+            for sha in &sub_shas {
+                db.conn.execute(
+                    "UPDATE evidence SET inputs_hash = ?1 WHERE node_id = ?2 AND sha256 = ?3;",
+                    params![ihash, node_id, sha],
+                )?;
             }
-            db.stale_cascade(node_id, actor_id, t)?;
+        }
+        let p = json!({"args": {"verdict": verdict, "reason": reason, "inputs_hash": ihash, "submit_seq": sub_seq, "evidence_shas": sub_shas}});
+        db.append_event(node_id, actor_id, actor_role, "verify", &p, t, verify_fence, None)?;
+        let st = db.recompute_node(node_id, t)?;
+        // Kimi #7: always transitively recompute dependents on BOTH pass and fail.
+        db.invalidate_dependents(node_id, actor_id, t)?;
+        if verdict == "pass" {
             let mut cur = node_id.to_string();
             for _ in 0..5 {
                 let pid: Option<String> = db

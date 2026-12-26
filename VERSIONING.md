@@ -24,6 +24,6 @@ alpha.1 -> alpha.2 -> beta.1 -> rc.1 -> release (e.g. 0.1.0)
 
 ## Rules
 
-1. Every release updates `pyproject.toml`, `src/frello/__init__.py`, and `CHANGELOG.md`.
+1. Every release updates `Cargo.toml` (Rust engine), `pyproject.toml`, `src/frello/__init__.py` (Python reference while maintained), and `CHANGELOG.md`.
 2. Every `CHANGELOG.md` entry contains both **Plain language** and **Technical** sections, a verification checklist, and known limitations.
 3. Public releases must pass a secret/privacy check (no API keys, private URLs, or internal hostnames).

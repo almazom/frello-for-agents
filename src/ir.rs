@@ -49,7 +49,7 @@ pub fn validate_sha256(sha: &str) -> Result<()> {
 }
 
 pub fn validate_text_limit(field: &str, val: &str, max_len: usize) -> Result<()> {
-    if val.contains('\0') || val.contains('\n') || val.contains('\r') {
+    if val.chars().any(|c| c.is_control()) {
         return Err(FrelloError::new(
             "ERR_DSL_SYNTAX",
             format!("{field} contains disallowed control char"),
@@ -133,7 +133,7 @@ pub fn parse_jsonl_lines(input: &str) -> Result<Vec<IRCommand>> {
             return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("line={line_no} unknown op={}", cmd.op)));
         }
         validate_node_id(&cmd.node_id)?;
-        if cmd.actor_id.contains('\0') || cmd.actor_id.contains('\n') || cmd.actor_id.contains('\r') {
+        if cmd.actor_id.chars().any(|c| c.is_control()) {
             return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("line={line_no} invalid actor_id")));
         }
         if let Some(f) = cmd.fence {
@@ -176,6 +176,22 @@ pub fn parse_jsonl_lines(input: &str) -> Result<Vec<IRCommand>> {
                     return Err(FrelloError::new("ERR_DSL_SYNTAX", format!("line={line_no} child goal required")));
                 }
                 validate_fields(obj)?;
+            }
+        }
+        if cmd.op == "submit" {
+            let ev = cmd
+                .args
+                .get("evidence_shas")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| FrelloError::new("ERR_EMPTY_EVIDENCE", format!("line={line_no} submit requires evidence_shas")))?;
+            if ev.is_empty() {
+                return Err(FrelloError::new("ERR_EMPTY_EVIDENCE", format!("line={line_no} empty evidence_shas")));
+            }
+            for item in ev {
+                let s = item
+                    .as_str()
+                    .ok_or_else(|| FrelloError::new("ERR_DSL_SYNTAX", format!("line={line_no} evidence sha must be string")))?;
+                validate_sha256(s)?;
             }
         }
         if cmd.op == "link" {

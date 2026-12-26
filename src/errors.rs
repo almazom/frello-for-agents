@@ -29,6 +29,10 @@ impl FrelloError {
             "ERR_FILE_NOT_FOUND" => (1, "check --file path exists"),
             "ERR_DUPLICATE_NODE" => (1, "use a unique node id"),
             "ERR_EMPTY_EVIDENCE" => (1, "submit at least one SHA-256 artifact"),
+            "ERR_IDEMPOTENCY_CONFLICT" => (1, "use a new idempotency_key for a different payload"),
+            "ERR_LEASE_OWNER_MISMATCH" => (1, "only the lease holder may act with this fence"),
+            "ERR_VERIFY_LEASE_REQUIRED" => (1, "run `frello claim <id> --role verifier` first"),
+            "ERR_CAS_CORRUPT" => (1, "artifact missing, evicted, or SHA-256 mismatch"),
             _ => (1, ""),
         };
         Self {

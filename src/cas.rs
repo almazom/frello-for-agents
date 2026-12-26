@@ -34,6 +34,36 @@ impl CASStore {
         Ok(self.cas_dir.join(&sha256[..2]).join(&sha256[2..4]).join(sha256))
     }
 
+    pub fn verify_blob_file(&self, db: &FrelloDB, sha256: &str) -> Result<i64> {
+        validate_sha256(sha256)?;
+        let row: Option<(i64, Option<i64>)> = db
+            .conn
+            .query_row(
+                "SELECT size_bytes, evicted_at FROM cas_blobs WHERE sha256 = ?1;",
+                params![sha256],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (expected_size, evicted_at) = row
+            .ok_or_else(|| FrelloError::new("ERR_CAS_CORRUPT", format!("unknown cas blob: {sha256}")))?;
+        if evicted_at.is_some() {
+            return Err(FrelloError::new("ERR_CAS_CORRUPT", format!("evicted cas blob: {sha256}")));
+        }
+        let path = self.blob_path(sha256)?;
+        let data = fs::read(&path)
+            .map_err(|_| FrelloError::new("ERR_CAS_CORRUPT", format!("missing cas file: {sha256}")))?;
+        if data.len() as i64 != expected_size {
+            return Err(FrelloError::new("ERR_CAS_CORRUPT", format!("size mismatch for {sha256}")));
+        }
+        let mut hasher = Sha256::new();
+        hasher.update(&data);
+        let actual_sha = format!("{:x}", hasher.finalize());
+        if actual_sha != sha256 {
+            return Err(FrelloError::new("ERR_CAS_CORRUPT", format!("digest mismatch for {sha256}")));
+        }
+        Ok(expected_size)
+    }
+
     pub fn put_bytes(&self, db: &FrelloDB, data: &[u8]) -> Result<String> {
         if data.len() > self.max_artifact_bytes {
             return Err(FrelloError::new(
@@ -46,23 +76,29 @@ impl CASStore {
         let sha = format!("{:x}", hasher.finalize());
 
         let dst = self.blob_path(&sha)?;
-        let exists: Option<String> = db
+        let exists: Option<(i64, Option<i64>)> = db
             .conn
-            .query_row("SELECT sha256 FROM cas_blobs WHERE sha256 = ?1;", params![sha], |r| r.get(0))
+            .query_row(
+                "SELECT size_bytes, evicted_at FROM cas_blobs WHERE sha256 = ?1;",
+                params![sha],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .optional()?;
-        if exists.is_some() && dst.exists() {
-            return Ok(sha);
+        if let Some((_, None)) = exists {
+            if self.verify_blob_file(db, &sha).is_ok() {
+                return Ok(sha);
+            }
         }
 
         let total: i64 = db
             .conn
-            .query_row("SELECT COALESCE(SUM(size_bytes), 0) FROM cas_blobs;", [], |r| r.get(0))?;
+            .query_row("SELECT COALESCE(SUM(size_bytes), 0) FROM cas_blobs WHERE evicted_at IS NULL;", [], |r| r.get(0))?;
         if (total as u64) + (data.len() as u64) > (self.max_total_bytes * 85) / 100 {
             self.evict_archived(db, data.len() as u64)?;
         }
         let total2: i64 = db
             .conn
-            .query_row("SELECT COALESCE(SUM(size_bytes), 0) FROM cas_blobs;", [], |r| r.get(0))?;
+            .query_row("SELECT COALESCE(SUM(size_bytes), 0) FROM cas_blobs WHERE evicted_at IS NULL;", [], |r| r.get(0))?;
         if (total2 as u64) + (data.len() as u64) > self.max_total_bytes {
             return Err(FrelloError::new(
                 "ERR_CAS_QUOTA_EXCEEDED",
@@ -82,7 +118,9 @@ impl CASStore {
 
         let rel_uri = format!(".frello/cas/{}/{}/{}", &sha[..2], &sha[2..4], sha);
         db.conn.execute(
-            "INSERT OR IGNORE INTO cas_blobs(sha256, uri, size_bytes, created_at) VALUES (?1, ?2, ?3, ?4);",
+            "INSERT INTO cas_blobs(sha256, uri, size_bytes, created_at, evicted_at)
+             VALUES (?1, ?2, ?3, ?4, NULL)
+             ON CONFLICT(sha256) DO UPDATE SET size_bytes = excluded.size_bytes, evicted_at = NULL;",
             params![sha, rel_uri, data.len() as i64, now_ms()],
         )?;
         Ok(sha)
@@ -114,7 +152,8 @@ impl CASStore {
     pub fn evict_archived(&self, db: &FrelloDB, needed_bytes: u64) -> Result<u64> {
         let mut stmt = db.conn.prepare(
             "SELECT b.sha256, b.size_bytes FROM cas_blobs b
-             WHERE NOT EXISTS (SELECT 1 FROM evidence ev JOIN nodes n ON n.id = ev.node_id WHERE ev.sha256 = b.sha256 AND n.computed_state != 'archived')
+             WHERE b.evicted_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM evidence ev JOIN nodes n ON n.id = ev.node_id WHERE ev.sha256 = b.sha256 AND n.computed_state != 'archived')
                AND NOT EXISTS (SELECT 1 FROM dead_paths dp WHERE dp.evidence_sha = b.sha256)
              ORDER BY b.created_at ASC;",
         )?;
@@ -122,12 +161,13 @@ impl CASStore {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut freed = 0u64;
+        let ts = now_ms();
         for (sha, sz) in rows {
             if let Ok(p) = self.blob_path(&sha) {
                 let _ = fs::remove_file(p);
             }
-            db.conn.execute("DELETE FROM evidence WHERE sha256 = ?1;", params![sha])?;
-            db.conn.execute("DELETE FROM cas_blobs WHERE sha256 = ?1;", params![sha])?;
+            // Keep cas_blobs and evidence rows as tombstones so replay never hits FK errors (Kimi #6).
+            db.conn.execute("UPDATE cas_blobs SET evicted_at = ?1 WHERE sha256 = ?2;", params![ts, sha])?;
             freed += sz as u64;
             if needed_bytes > 0 && freed >= needed_bytes {
                 break;
