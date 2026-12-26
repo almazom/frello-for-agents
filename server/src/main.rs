@@ -89,7 +89,7 @@ async fn main() {
     let app = Router::new()
         .route("/mcp", post(rpc))
         .route("/ready", get(ready))
-        .layer(DefaultBodyLimit::max(98304))
+        .layer(DefaultBodyLimit::max(2097152))
         .with_state(App {
             db,
             users: Arc::new(users),

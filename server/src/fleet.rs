@@ -21,6 +21,26 @@ pub fn allowed(project: &str, card: &V) -> bool {
     )
 }
 
+fn profile_valid(s: &V) -> bool {
+    let Some(profile) = s.get("profile") else {
+        return s.get("context").is_none();
+    };
+    if !matches!(profile.as_str(), Some("python" | "node" | "ruby")) {
+        return false;
+    }
+    let Some(context) = s["context"].as_object() else {
+        return false;
+    };
+    context.len() <= 32
+        && context.iter().all(|(p, t)| {
+            !p.is_empty()
+                && p.len() <= 512
+                && !p.split('/').any(|x| matches!(x, "" | "." | ".." | ".git"))
+                && s["files"].get(p).is_none()
+                && t.as_str().is_some_and(|text| !text.contains('\0'))
+        })
+}
+
 fn valid(card: &V, s: &V) -> bool {
     let (Some(paths), Some(files), Some(base), Some(repo)) = (
         card["files"].as_array(),
@@ -48,7 +68,9 @@ fn valid(card: &V, s: &V) -> bool {
                     && files.contains_key(n)
             })
         })
-        && s.to_string().len() <= 56000
+        && s["files"].to_string().len() <= 56000
+        && s.to_string().len() <= 450000
+        && profile_valid(s)
 }
 
 pub fn attach(project: &str, card: &mut V, s: &V) -> Result<(), &'static str> {
@@ -60,12 +82,14 @@ pub fn attach(project: &str, card: &mut V, s: &V) -> Result<(), &'static str> {
         return Err("Fleet scope mismatch");
     }
     card["source_base"] = s["base"].clone();
+    card["test_profile"] = s["profile"].clone();
     Ok(())
 }
 pub fn clear(card: &mut V) {
     if let Some(fields) = card.as_object_mut() {
         fields.remove("fleet_repo");
         fields.remove("source_base");
+        fields.remove("test_profile");
     }
 }
 pub fn event_args(a: &V) -> V {
@@ -85,6 +109,18 @@ mod tests {
         assert!(routed(&routes, "scope", "repo"));
         assert!(!routed(&routes, "scope", "other"));
         assert!(!routed(&routes, "other", "repo"));
+    }
+    #[test]
+    fn profile_cannot_override_sources_or_run_commands() {
+        let mut s = json!({"profile":"node","files":{"x.js":"a"},"context":{"x.test.js":"b"}});
+        assert!(profile_valid(&s));
+        s["context"]["x.js"] = json!("override");
+        assert!(!profile_valid(&s));
+        s["context"] = json!({"../x.js":"a"});
+        assert!(!profile_valid(&s));
+        s["context"] = json!({});
+        s["profile"] = json!("shell");
+        assert!(!profile_valid(&s));
     }
     #[test]
     fn exact_paths_only() {

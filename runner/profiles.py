@@ -22,7 +22,7 @@ def command(profile,files):
         cmd=['/usr/bin/python3','-IB','-c',PYTHON]
     elif profile=='node':
         selected=[p for p in files if re.search(r'\.(test|spec)\.(js|cjs|mjs|ts|cts|mts)$',p)]
-        cmd=['/usr/local/bin/node','--max-old-space-size=80','--test','--test-isolation=none','--test-reporter=tap']
+        cmd=['/usr/local/bin/node','--v8-pool-size=2','--max-old-space-size=80','--test','--test-isolation=none','--test-reporter=tap']
     elif profile=='ruby':
         selected=[p for p in files if re.search(r'(^|/)test_[^/]*\.rb$|_test\.rb$',p)]
         cmd=['/usr/bin/ruby','-I.','-Ilib','-Itest','-e',RUBY,'--']

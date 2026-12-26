@@ -31,6 +31,7 @@ def restrict(executable):
         if os.path.isdir(directory):
             grant(directory,read)
     grant('/etc/ld.so.cache',4)
+    grant('/etc/ssl/openssl.cnf',4)
     grant('/dev/null',4|2)
     grant('/dev/urandom',4)
     grant(executable,1|4)
@@ -58,7 +59,7 @@ if __name__=='__main__':
         sys.exit(125)
     for kind,limit in [(resource.RLIMIT_CPU,6),(resource.RLIMIT_FSIZE,524288),
                        (resource.RLIMIT_NOFILE,64),(resource.RLIMIT_CORE,0),
-                       (resource.RLIMIT_NPROC,32)]:
+                       (resource.RLIMIT_NPROC,128)]:
         resource.setrlimit(kind,(limit,limit))
     if cmd[0]!='/usr/local/bin/node':
         resource.setrlimit(resource.RLIMIT_AS,(160<<20,160<<20))
