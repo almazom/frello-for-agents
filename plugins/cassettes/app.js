@@ -124,7 +124,7 @@ function snapshot(c,i){
  if(a.question){d.recommendation='';d.pending=true;d.decision=null;d.recommendation=a.recommendation||''}
  if(event.action==='cassette_decide'){d.pending=false;d.decision={answer:a.reply||a.choice,question:d.question}}
  if(event.action==='cassette_claim'){d.actor=event.actor;d.state='claimed'}
- if(event.action==='cassette_submit')d.state='submitted';
+ if(event.action==='cassette_submit'){d.state='submitted';d.actor=event.actor;d.verifier=d.verdict=null}
  if(event.action==='cassette_verify'){d.state=a.pass?'verified':'open';d.verifier=event.actor;if(!a.pass)d.actor=null}
  }
  return d;
