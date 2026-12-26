@@ -60,6 +60,14 @@ Reproducible benchmarks against official Trello REST JSON payloads (`python3 ben
 
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-proof-dark.jpg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-proof-light.jpg" />
+    <img src="assets/cyclops-proof-light.jpg" alt="17.0x fewer tokens · 7.79 ms vs 30,035 REST JSON tokens" width="760" />
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/scale-benchmarks-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/scale-benchmarks.svg" />
     <img src="assets/scale-benchmarks.svg" alt="Token Efficiency: Official REST JSON vs frello" width="100%" />

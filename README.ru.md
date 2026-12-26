@@ -60,6 +60,14 @@ Trello, Jira и GitHub Issues созданы для человеческих г�
 
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cyclops-proof-dark.jpg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/cyclops-proof-light.jpg" />
+    <img src="assets/cyclops-proof-light.jpg" alt="17.0× меньше токенов · 7.79 ms против 30,035 токенов REST JSON" width="760" />
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/scale-benchmarks-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/scale-benchmarks.svg" />
     <img src="assets/scale-benchmarks.svg" alt="Экономия токенов: официальный REST JSON против frello" width="100%" />

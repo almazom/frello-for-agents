@@ -4,11 +4,13 @@
 
 A calm, minimalist literary-editorial animation plan (New Yorker / Fitzcarraldo Editions ink aesthetic + single accent color `#0D5CAB` / `#2E80D6`). **Logo #20 stays untouched.**
 
-## Visual Rules (All Keyframes)
-- **Light palette:** archival paper `#F7F6F2`, ink `#111111`, single accent `#0D5CAB`.
-- **Dark palette:** charcoal `#0D1117`, chalk line `#E6EDF3`, single accent `#2E80D6`.
+## Visual Rules (All Keyframes — 2-Ink Risograph System)
+- **Light ground & ink:** archival paper `#F7F6F2`, ink `#111111`.
+- **Dark ground & ink:** charcoal `#0D1117`, chalk line `#E6EDF3`.
+- **Spot Ink 1 — Fitzcarraldo Blue (`#0D5CAB` / `#2E80D6`):** physics, proof tiles, `17.0×` metrics, `sealed` stamp, logo #20 datum bar.
+- **Spot Ink 2 — Cyclops Coral (`#E86A68`):** strictly reserved for the Duty Window cyclops mascot (living agency & warmth; never used for charts, prose, or UI chrome).
 - **Mascot:** Duty Window cyclops (round fluffy silhouette, one giant expressive circular eye, curved eyebrow, no mouth, no horns, stubby limbs).
-- **Zero:** text, numbers, 3D shading, neon glow, glossy gradients, borders.
+- **Zero:** extra text, 3D shading, neon glow, glossy gradients, borders.
 
 ## Scene 1 — "One Tile Instead of a Board" (6–8 sec)
 - **Keyframe A (Start):** Cyclops stands calmly beside a towering, wobbling heap of blank paper cards and crumpled sticky notes. Eye looks up, mildly unimpressed.
