@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["pass","verdict"],"properties":{"pass":{"type":"boolean"},"verdict":{"type":"string"}}}

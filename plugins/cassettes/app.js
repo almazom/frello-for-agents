@@ -35,7 +35,8 @@ function extras(c,h,old){
  });
  const checks=(c.checklist||[]).map(x=>(c.completed?.includes(x)?'✓ ':'□ ')+esc(x));
  const cost=[c.points&&c.points+' балл.',c.tokens_used&&'Использовано '+c.tokens_used+' ток.',c.budget_tok&&'Бюджет '+c.budget_tok+' ток.',c.fail_count&&'Возвратов '+c.fail_count].filter(Boolean).map(esc).join(' · ');
- return fold('info','Было → стало',fields(c,{before:'Было',after:'Стало'}))+
+ const reviews=h.filter(x=>x.action==='cassette_verify').map(x=>'<b>'+esc(x.actor)+' · '+fmt(x.at)+' · '+(x.arguments.pass?'Принято':'Возврат')+'</b>\n'+esc(x.arguments.verdict));
+ return fold('check','Проверки · '+reviews.length,reviews.join('\n\n'))+fold('info','Было → стало',fields(c,{before:'Было',after:'Стало'}))+
  fold('check','Как проверить',fields(c,{operator_checks:'Действия',acceptance:'Критерии'}))+
  fold('list','Готовность · '+checks.filter(x=>x.startsWith('✓')).length+' / '+checks.length,checks.join('\n'))+
  (old?'':relations(c))+fold('chat','Обсуждение · '+notes.length,notes.join('\n\n'))+

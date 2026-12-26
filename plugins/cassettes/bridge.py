@@ -228,6 +228,10 @@ def main():
                 return
             raise
         threading.Thread(target=counter,daemon=True).start()
+        if config.get('reviewEnabled'):
+            from review import Worker
+            worker = Worker(desktop,call,rpc)
+            threading.Thread(target=worker.run,args=(lambda: api({'op':'list'})['items'],),daemon=True).start()
         print(origin,flush=True)
         with server:
             server.serve_forever()
