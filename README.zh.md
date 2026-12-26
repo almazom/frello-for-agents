@@ -93,7 +93,7 @@ Agent 自行规划任务、获取短期租约、提交证明并互相验证。�
 
 ### 10 秒上手
 
-从 [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.0.0) 下载 **Rust `v1.0.0`** 单文件二进制（`1.6 MB`，冷启动 `2.6 ms`），或通过 Cargo 安装：
+从 [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.0) 下载 **Rust `v1.1.0`** 单文件二进制（`1.7 MB`，冷启动 `2.6 ms`），或通过 Cargo 安装：
 
 ```bash
 cargo install --git https://github.com/almazom/frello-for-agents

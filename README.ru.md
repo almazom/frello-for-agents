@@ -93,7 +93,7 @@ Trello, Jira и GitHub Issues созданы для человеческих г�
 
 ### Попробуй за 10 секунд
 
-Установи однофайловый **Rust `v1.0.0`** (`1.6 MB`, старт `2.6 ms`) из [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.0.0) или через Cargo:
+Установи однофайловый **Rust `v1.1.0`** (`1.7 MB`, старт `2.6 ms`) из [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.0) или через Cargo:
 
 ```bash
 cargo install --git https://github.com/almazom/frello-for-agents

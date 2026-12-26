@@ -93,7 +93,7 @@ Reproducible benchmarks against official Trello REST JSON payloads (`python3 ben
 
 ### Try it in 10 seconds
 
-Install the **Rust `v1.0.0`** single binary (`1.6 MB`, `2.6 ms` start) from [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.0.0) or build with Cargo:
+Install the **Rust `v1.1.0`** single binary (`1.7 MB`, `2.6 ms` start) from [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.0) or build with Cargo:
 
 ```bash
 cargo install --git https://github.com/almazom/frello-for-agents
