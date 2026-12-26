@@ -32,12 +32,15 @@ class AutoVerifier:
 
     def _check_one(self, check: PredicateCheck) -> tuple[bool, str]:
         if check.kind == "exists":
-            target = (self.repo_root / check.path).resolve()
+            raw_target = self.repo_root / check.path
+            if raw_target.is_symlink():
+                return False, f"symlink rejected: {check.path}"
+            target = raw_target.resolve()
             try:
                 target.relative_to(self.repo_root)
             except ValueError:
                 return False, f"outside repo: {check.path}"
-            ok = target.exists() and not target.is_symlink()
+            ok = target.exists()
             return ok, f"exists({check.path})={ok}"
 
         if check.kind == "cmd":
@@ -47,16 +50,19 @@ class AutoVerifier:
                 "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                 "HOME": os.environ.get("HOME", "/tmp"),
             }
-            proc = subprocess.Popen(
-                list(check.argv),
-                cwd=str(self.repo_root),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                env=safe_env,
-                shell=False,
-                start_new_session=True,
-            )
+            try:
+                proc = subprocess.Popen(
+                    list(check.argv),
+                    cwd=str(self.repo_root),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    env=safe_env,
+                    shell=False,
+                    start_new_session=True,
+                )
+            except OSError as exc:
+                return False, f"spawn failed: {exc}"
             try:
                 out_bytes, _ = proc.communicate(timeout=self.timeout_sec)
             except subprocess.TimeoutExpired:

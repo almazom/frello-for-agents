@@ -16,7 +16,7 @@ from .db import FrelloDB, now_ms
 from .errors import FrelloError
 from .hooks import distill_and_gc_intent, flush_outbox, is_repo_trusted, load_config, trust_repo
 from .inbox import answer_human, ask_human, seed_intent
-from .ir import parse_jsonl_lines
+from .ir import IRCommand, parse_jsonl_lines
 from .leases import claim_node, heartbeat_node, next_tasks, submit_node, verify_node, yield_node
 from .planner import execute_ir_commands, record_dead_path
 from .verifier import AutoVerifier
@@ -216,6 +216,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_gc = sub.add_parser("gc", parents=[common])
     p_gc.add_argument("intent_id")
 
+    p_sup = sub.add_parser("supersede", parents=[common])
+    p_sup.add_argument("node_id")
+    p_sup.add_argument("--new-id", required=True)
+    p_sup.add_argument("--goal", required=True)
+    p_sup.add_argument("--predicate", default="")
+    p_sup.add_argument("--reason", default="")
+    p_sup.add_argument("--actor")
+
+    p_ab = sub.add_parser("abandon", parents=[common])
+    p_ab.add_argument("node_id")
+    p_ab.add_argument("--reason", required=True)
+    p_ab.add_argument("--actor")
+
     p_dead = sub.add_parser("dead", parents=[common])
     p_dead.add_argument("node_id")
     p_dead.add_argument("--approach", required=True)
@@ -278,10 +291,26 @@ def main(argv: list[str] | None = None) -> int:
             if args.cmd == "seed":
                 text = sys.stdin.read().strip() if args.text == "-" else args.text
                 if args.task:
-                    seq_num = db.next_seq("node_seq")
-                    tid = f"t{seq_num}"
-                    db.create_node(tid, "task", text, predicate='judge("verified")', constraints=args.constraints, budget_tok=args.budget)
-                    st = db.recompute_node(tid)
+                    t = now_ms()
+                    db.conn.execute("BEGIN IMMEDIATE;")
+                    try:
+                        seq_num = db.next_seq("node_seq")
+                        tid = f"t{seq_num}"
+                        db.create_node(tid, "task", text, predicate='judge("verified")', constraints=args.constraints, budget_tok=args.budget, ts=t)
+                        db.append_event(
+                            tid,
+                            _actor(args.actor),
+                            "human",
+                            "seed",
+                            {"args": {"kind": "task", "goal": text, "predicate": 'judge("verified")', "constraints": args.constraints, "budget_tok": args.budget}},
+                            t,
+                        )
+                        st = db.recompute_node(tid, cur_ms=t)
+                        db.conn.execute("COMMIT;")
+                    except Exception:
+                        if db.conn.in_transaction:
+                            db.conn.execute("ROLLBACK;")
+                        raise
                     print(json.dumps({"id": tid, "state": st}) if args.json else tid)
                 else:
                     nid, sim = seed_intent(db, text, _actor(args.actor), args.constraints, args.budget)
@@ -347,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     verdict = "pass" if args.passed else "fail"
                     st = verify_node(db, args.node_id, _actor(args.actor), verdict, args.reason, args.submit_seq)
+                flush_outbox(db, fdir)
                 if not args.quiet:
                     print(json.dumps({"node_id": args.node_id, "state": st}) if args.json else f"{args.node_id} -> {st}")
                 return 0
@@ -357,13 +387,28 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             if args.cmd == "status":
-                rows = db.conn.execute(
-                    "SELECT computed_state, COUNT(*) AS cnt, COALESCE(SUM(tokens_used), 0) AS tok FROM nodes GROUP BY computed_state;"
-                ).fetchall()
+                if args.intent_id:
+                    rows = db.conn.execute(
+                        """
+                        WITH RECURSIVE sub(id) AS (
+                            SELECT id FROM nodes WHERE id = ?
+                            UNION ALL
+                            SELECT e.src_id FROM edges e JOIN sub s ON e.dst_id = s.id WHERE e.rel = 'parent'
+                        )
+                        SELECT n.computed_state, COUNT(*) AS cnt, COALESCE(SUM(n.tokens_used), 0) AS tok
+                        FROM nodes n JOIN sub s ON s.id = n.id
+                        GROUP BY n.computed_state;
+                        """,
+                        (args.intent_id,),
+                    ).fetchall()
+                else:
+                    rows = db.conn.execute(
+                        "SELECT computed_state, COUNT(*) AS cnt, COALESCE(SUM(tokens_used), 0) AS tok FROM nodes GROUP BY computed_state;"
+                    ).fetchall()
                 counts = {r["computed_state"]: int(r["cnt"]) for r in rows}
                 tok = sum(int(r["tok"]) for r in rows)
                 if args.json:
-                    print(json.dumps({"counts": counts, "tokens_used": tok}))
+                    print(json.dumps({"intent_id": args.intent_id, "counts": counts, "tokens_used": tok}))
                 else:
                     parts = " ".join(f"{k}={v}" for k, v in sorted(counts.items()))
                     print(f"{parts} tokens_used={tok}")
@@ -375,8 +420,35 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps({"lesson": str(lesson)}) if args.json else f"distilled -> {lesson}")
                 return 0
 
+            if args.cmd == "supersede":
+                cmd_obj = IRCommand(
+                    schema_ver=1,
+                    op="supersede",
+                    node_id=args.node_id,
+                    actor_id=_actor(args.actor),
+                    args={"new_id": args.new_id, "goal": args.goal, "predicate": args.predicate, "reason": args.reason},
+                )
+                res = execute_ir_commands(db, [cmd_obj])
+                if not args.quiet:
+                    print(json.dumps(res[0], ensure_ascii=False) if args.json else f"{args.node_id} ~> {args.new_id}")
+                return 0
+
+            if args.cmd == "abandon":
+                cmd_obj = IRCommand(
+                    schema_ver=1,
+                    op="abandon",
+                    node_id=args.node_id,
+                    actor_id=_actor(args.actor),
+                    args={"reason": args.reason},
+                )
+                res = execute_ir_commands(db, [cmd_obj])
+                if not args.quiet:
+                    print(json.dumps(res[0], ensure_ascii=False) if args.json else f"{args.node_id} -> abandoned")
+                return 0
+
             if args.cmd == "dead":
                 record_dead_path(db, args.node_id, args.approach, args.reason, args.sha, actor_id=_actor(args.actor))
+                flush_outbox(db, fdir)
                 return 0
 
             if args.cmd == "ask":
@@ -393,7 +465,12 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             if args.cmd == "exec":
-                raw_lines = sys.stdin if args.source == "-" else [args.source]
+                if args.source == "-":
+                    raw_lines = list(sys.stdin)
+                elif Path(args.source).is_file():
+                    raw_lines = Path(args.source).read_text(encoding="utf-8").splitlines()
+                else:
+                    raw_lines = [args.source]
                 cmds = parse_jsonl_lines(raw_lines)
                 res = execute_ir_commands(db, cmds)
                 if not args.quiet:

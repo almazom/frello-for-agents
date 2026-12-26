@@ -154,6 +154,13 @@ def claim_node(
         allowed = {"ready", "stale"} if lease_kind == "work" else {"verifying"}
         if state not in allowed:
             raise FrelloError("ERR_ALREADY_CLAIMED", f"node={node_id} state={state}")
+        if lease_kind == "verify":
+            sub_row = db.conn.execute(
+                "SELECT actor_id FROM events WHERE node_id = ? AND op = 'submit' ORDER BY seq DESC LIMIT 1;",
+                (node_id,),
+            ).fetchone()
+            if sub_row is not None and sub_row["actor_id"] == actor_id:
+                raise FrelloError("ERR_SELF_VERIFY_FORBIDDEN", f"node={node_id} actor={actor_id}")
 
         fence = db.next_seq("fence")
         db.conn.execute(
@@ -331,18 +338,32 @@ def verify_node(
         if actor_role != "runner" and sub_row["actor_id"] == actor_id:
             raise FrelloError("ERR_SELF_VERIFY_FORBIDDEN", f"node={node_id} actor={actor_id}")
 
+        vlease = db.conn.execute(
+            "SELECT holder_id, expires_at FROM leases WHERE node_id = ? AND lease_kind = 'verify';",
+            (node_id,),
+        ).fetchone()
+        if vlease is not None and int(vlease["expires_at"]) > t and vlease["holder_id"] != actor_id:
+            raise FrelloError("ERR_ALREADY_CLAIMED", f"verify_holder={vlease['holder_id']}")
+
         db.conn.execute("DELETE FROM leases WHERE node_id = ? AND lease_kind = 'verify';", (node_id,))
 
         ihash = db.compute_inputs_hash(node_id)
         if verdict == "fail":
             db.conn.execute("UPDATE nodes SET fail_count = fail_count + 1 WHERE id = ?;", (node_id,))
             approach = f"submit_seq_{sub_row['seq']}"
+            fail_reason = reason or "verify_fail"
+            tags_row = db.conn.execute("SELECT tags FROM nodes WHERE id = ?;", (node_id,)).fetchone()
+            tags_val = tags_row["tags"] if tags_row else ""
             db.conn.execute(
                 """
                 INSERT OR IGNORE INTO dead_paths(node_id, domain_tags, approach, failure_reason, evidence_sha, created_at)
-                VALUES (?, COALESCE((SELECT tags FROM nodes WHERE id = ?), ''), ?, ?, '', ?);
+                VALUES (?, ?, ?, ?, '', ?);
                 """,
-                (node_id, node_id, approach, reason or "verify_fail", t),
+                (node_id, tags_val, approach, fail_reason, t),
+            )
+            db.conn.execute(
+                "INSERT INTO dead_paths_fts(domain_tags, approach, failure_reason) VALUES (?, ?, ?);",
+                (tags_val, approach, fail_reason),
             )
         else:
             db.conn.execute("UPDATE evidence SET inputs_hash = ? WHERE node_id = ?;", (ihash, node_id))
@@ -380,10 +401,11 @@ def verify_node(
                     if pnode and pnode["kind"] == "intent":
                         import json as _json
                         import uuid as _uuid
+                        did = str(_uuid.uuid4())
                         payload = _json.dumps(
                             {
                                 "schema_ver": 1,
-                                "delivery_id": str(_uuid.uuid4()),
+                                "delivery_id": did,
                                 "event": "on_intent_sealed",
                                 "intent_id": pid,
                                 "pulse_lines": [f"[INTENT {pid}] Sealed: {pnode['goal']}"],
@@ -395,7 +417,7 @@ def verify_node(
                         )
                         db.conn.execute(
                             "INSERT INTO outbox(delivery_id, hook_event, payload, status, attempts, next_retry_at, created_at) VALUES (?, 'on_intent_sealed', ?, 'pending', 0, ?, ?);",
-                            (str(_uuid.uuid4()), payload, t, t),
+                            (did, payload, t, t),
                         )
                 cur_id = pid
         db.refresh_1hop_ancestors(node_id, cur_ms=t)

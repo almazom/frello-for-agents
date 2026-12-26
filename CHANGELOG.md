@@ -1,5 +1,26 @@
 # Changelog — frello
 
+## 0.1.2 (2026-12-26) — replay integrity, verify locks & English docs
+
+**Channel:** stable · **Tag:** `v0.1.2`
+
+### Простым языком
+Второй проход стабилизации после аудита `v0.1.1`: `frello seed --task` теперь полностью сохраняется в журнал событий, защита от симлинков в `AutoVerifier` работает до `resolve()`, добавлены прямые команды `frello supersede` и `frello abandon`, `frello status <id>` считает прогресс нужного интента, а ссылки из `README.md` теперь ведут на чистую английскую документацию в `docs/`.
+
+### Технически
+- **Integrity (`cli.py`, `inbox.py`, `leases.py`):** `seed --task` пишет событие `seed` в `BEGIN IMMEDIATE`; единый `delivery_id` в `outbox` и JSON-пэйлоаде; `verify:fail` индексирует провалы в `dead_paths_fts`.
+- **Security (`verifier.py`, `leases.py`):** проверка `is_symlink()` до `.resolve()` и перехват `OSError` в `Popen`; запрет `claim --role verify` от `last_submitter_id` и проверка владельца `verify`-аренды.
+- **CLI & OSS (`cli.py`, `pyproject.toml`, `docs/`):** фильтр поддерева в `frello status <id>`, `flush_outbox` после `ver`/`dead`, команды `supersede` и `abandon`, чтение файлов в `frello exec <file>`, `py.typed`, метаданные PEP 621 и английские `docs/*.md`.
+
+### Проверка
+- [x] `python3 -m unittest discover -s tests -v` — 21/21 OK
+- [x] Все 5 задач `i2` (`p2.db`, `p2.sec`, `p2.cli`, `p2.oss`, `p2.rel`) пройдены через сам `frello`
+
+### Известные ограничения
+- `frello mcp` (zero-dep JSON-RPC 2.0) и `hypothesis` остаются на **v0.2.0**.
+
+---
+
 ## 0.1.1 (2026-12-26) — P0 hardening, auto-seal & reproducible benchmarks
 
 **Channel:** stable · **Tag:** `v0.1.1`

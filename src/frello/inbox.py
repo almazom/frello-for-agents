@@ -116,11 +116,12 @@ def ask_human(
         db.recompute_node(qid, cur_ms=t)
         db.recompute_node(parent_task_id, cur_ms=t)
 
+        did = str(uuid.uuid4())
         pulse = format_pulse("root", 0, 1, 0, question_id=qid, question_text=question_text, options=options)
         payload = json.dumps(
             {
                 "schema_ver": 1,
-                "delivery_id": str(uuid.uuid4()),
+                "delivery_id": did,
                 "event": "on_human_choice",
                 "intent_id": parent_task_id,
                 "pulse_lines": pulse,
@@ -135,7 +136,7 @@ def ask_human(
             INSERT INTO outbox(delivery_id, hook_event, payload, status, attempts, next_retry_at, created_at)
             VALUES (?, 'on_human_choice', ?, 'pending', 0, ?, ?);
             """,
-            (str(uuid.uuid4()), payload, t, t),
+            (did, payload, t, t),
         )
         db.conn.execute("COMMIT;")
         return qid

@@ -4,15 +4,36 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "frello"
-version = "0.1.1"
-description = "Agent-native, token-economical issue tracker backed by SQLite WAL and CAS"
+version = "0.1.2"
+description = "Post-human, token-economical issue tracker for AI agents (SQLite WAL + FTS5 + CAS)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = []
+keywords = ["ai-agents", "issue-tracker", "sqlite", "cli", "token-economy", "dag"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Bug Tracking",
+]
+
+[project.urls]
+Homepage = "https://github.com/almazom/frello"
+Repository = "https://github.com/almazom/frello"
+Issues = "https://github.com/almazom/frello/issues"
+Changelog = "https://github.com/almazom/frello/blob/main/CHANGELOG.md"
 
 [project.scripts]
 frello = "frello.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+frello = ["py.typed"]

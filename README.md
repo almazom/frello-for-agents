@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almazom/frello/releases/tag/v0.1.1"><img src="https://img.shields.io/badge/v0.1.1-0d5cab?style=flat-square" alt="v0.1.1" /></a>
+  <a href="https://github.com/almazom/frello/releases/tag/v0.1.2"><img src="https://img.shields.io/badge/v0.1.2-0d5cab?style=flat-square" alt="v0.1.2" /></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-141413?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/deps-0-0d5cab?style=flat-square" alt="Zero deps" />
   <img src="https://img.shields.io/badge/MIT-141413?style=flat-square" alt="MIT" />
@@ -91,7 +91,7 @@ frello status
 
 ### Go deeper
 
-- [Architecture & SQLite](architecture/data-model-and-sqlite.md)
-- [Capsule DSL & JSONL IR](architecture/token-economy-and-dsl.md)
-- [Strict DoD Template](templates/task-card-template.md)
+- [Architecture & SQLite](docs/architecture.md)
+- [Capsule DSL & JSONL IR](docs/capsule-dsl.md)
+- [Strict DoD Template](docs/dod-template.md)
 - [Versioning](VERSIONING.md) &middot; [Changelog](CHANGELOG.md) &middot; [Contributing](CONTRIBUTING.md) &middot; [MIT License](LICENSE)
