@@ -129,6 +129,7 @@ The core stays a tiny single binary. Harness integrations live as standalone plu
 
 - [Architecture & SQLite](docs/architecture.md)
 - [Integrations & MCP (`frello mcp`)](docs/integrations.md)
+- [Agent Skills (`frello-expert`)](skills/README.md)
 - [Plugins (`dsh-frello` for DeepSeek Harness)](plugins/README.md)
 - [Capsule DSL & JSONL IR](docs/capsule-dsl.md)
 - [Strict DoD Template](docs/dod-template.md)
