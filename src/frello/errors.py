@@ -18,7 +18,7 @@ ERROR_REGISTRY: dict[str, ErrorSpec] = {
     "ERR_GOAL_TOO_LONG": ErrorSpec("ERR_GOAL_TOO_LONG", 2, "shorten field to allowed limit"),
     "ERR_UNKNOWN_NODE": ErrorSpec("ERR_UNKNOWN_NODE", 1, "run `frello next --ids`"),
     "ERR_ALREADY_CLAIMED": ErrorSpec("ERR_ALREADY_CLAIMED", 1, "pick another node via `frello next`"),
-    "ERR_STALE_FENCE": ErrorSpec("ERR_STALE_FENCE", 1, "run `frello claim <id> --reenter`"),
+    "ERR_STALE_FENCE": ErrorSpec("ERR_STALE_FENCE", 1, "run `frello claim <id> --actor <same_holder> --ttl 3600` to refresh lease"),
     "ERR_SELF_VERIFY_FORBIDDEN": ErrorSpec("ERR_SELF_VERIFY_FORBIDDEN", 1, "another actor must verify"),
     "ERR_CYCLE_DETECTED": ErrorSpec("ERR_CYCLE_DETECTED", 1, "remove cyclic dependency"),
     "ERR_MISSING_KILL_TEST": ErrorSpec("ERR_MISSING_KILL_TEST", 1, "set --kill-test on epic"),

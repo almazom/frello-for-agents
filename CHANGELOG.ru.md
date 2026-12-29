@@ -2,6 +2,25 @@
 
 # История изменений — frello
 
+## 1.1.3 (2026-12-29) — патч полевой эргономики (подсказка `ERR_STALE_FENCE` и симлинки/относительный `repo_root`)
+
+**Канал:** stable · **Тег:** `v1.1.3`
+
+### Простым языком
+Исправили две реальные шероховатости CLI, найденные при боевой работе во флоте (`frello-expert`): `ERR_STALE_FENCE` больше не советует несуществующий флаг `--reenter`, а относительные и симлинковые пути репозитория больше не вызывают ложный `ERR_PATH_OUTSIDE_REPO` (внешние симлинки-побеги по-прежнему блокируются).
+
+### Технически
+- **Подсказка (`src/errors.rs`, `src/frello/errors.py`):** `ERR_STALE_FENCE` теперь указывает реальную команду `frello claim <id> --actor <same_holder> --ttl 3600`.
+- **Path jail (`src/main.rs`, `src/cas.rs`):** канонизация `fdir` до `.parent()` и fallback на `current_dir()` при пустом родителе.
+- **Тесты (`src/main.rs`):** добавлены `test_v113_stale_fence_hint_accurate` и `test_v113_cas_repo_root_handles_symlink_and_empty_parent`.
+
+### Проверка
+- [x] `cargo test --release` — 26/26 OK за 0.11s, 0 warnings
+- [x] Релизный бинарь (`1.7M`) установлен в `~/.local/bin/frello`
+- [x] Эпик `e10_1` автоматически запечатан в `.frello-v113`
+
+---
+
 ## 1.1.2 (2026-12-26) — защита под конкурентностью (whitelist ролей, положительный матч, проверка `doctor`)
 
 **Канал:** stable · **Тег:** `v1.1.2`

@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.2"><img src="https://img.shields.io/badge/v1.1.2-0d5cab?style=flat-square" alt="v1.1.2" /></a>
+  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.3"><img src="https://img.shields.io/badge/v1.1.3-0d5cab?style=flat-square" alt="v1.1.3" /></a>
   <img src="https://img.shields.io/badge/rust-1.6%20MB-141413?style=flat-square" alt="Rust 1.6 MB" />
   <img src="https://img.shields.io/badge/start-2.6%20ms-0d5cab?style=flat-square" alt="2.6 ms cold start" />
   <img src="https://img.shields.io/badge/MIT-141413?style=flat-square" alt="MIT" />
@@ -93,7 +93,7 @@ Agent 自行规划任务、获取短期租约、提交证明并互相验证。�
 
 ### 10 秒上手
 
-从 [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.2) 下载 **Rust `v1.1.2`** 单文件二进制（`1.7 MB`，冷启动 `2.6 ms`），或通过 Cargo 安装：
+从 [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.3) 下载 **Rust `v1.1.3`** 单文件二进制（`1.7 MB`，冷启动 `2.6 ms`），或通过 Cargo 安装：
 
 ```bash
 cargo install --git https://github.com/almazom/frello-for-agents

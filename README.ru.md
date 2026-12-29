@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.2"><img src="https://img.shields.io/badge/v1.1.2-0d5cab?style=flat-square" alt="v1.1.2" /></a>
+  <a href="https://github.com/almazom/frello-for-agents/releases/tag/v1.1.3"><img src="https://img.shields.io/badge/v1.1.3-0d5cab?style=flat-square" alt="v1.1.3" /></a>
   <img src="https://img.shields.io/badge/rust-1.6%20MB-141413?style=flat-square" alt="Rust 1.6 MB" />
   <img src="https://img.shields.io/badge/start-2.6%20ms-0d5cab?style=flat-square" alt="2.6 ms cold start" />
   <img src="https://img.shields.io/badge/MIT-141413?style=flat-square" alt="MIT" />
@@ -93,7 +93,7 @@ Trello, Jira и GitHub Issues созданы для человеческих г�
 
 ### Попробуй за 10 секунд
 
-Установи однофайловый **Rust `v1.1.2`** (`1.7 MB`, старт `2.6 ms`) из [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.2) или через Cargo:
+Установи однофайловый **Rust `v1.1.3`** (`1.7 MB`, старт `2.6 ms`) из [Releases](https://github.com/almazom/frello-for-agents/releases/tag/v1.1.3) или через Cargo:
 
 ```bash
 cargo install --git https://github.com/almazom/frello-for-agents

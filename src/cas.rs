@@ -20,7 +20,12 @@ pub struct CASStore {
 impl CASStore {
     pub fn new(cas_dir: PathBuf, repo_root: PathBuf, max_artifact_bytes: usize, max_total_bytes: u64) -> Result<Self> {
         fs::create_dir_all(&cas_dir)?;
-        let root = repo_root.canonicalize().unwrap_or(repo_root);
+        let raw_root = if repo_root.as_os_str().is_empty() {
+            std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+        } else {
+            repo_root
+        };
+        let root = raw_root.canonicalize().unwrap_or(raw_root);
         Ok(Self {
             cas_dir,
             repo_root: root,

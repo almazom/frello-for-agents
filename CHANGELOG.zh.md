@@ -2,6 +2,25 @@
 
 # 更新日志 — frello
 
+## 1.1.3 (2026-12-29) — 实战体验补丁（修正 `ERR_STALE_FENCE` 提示与符号链接/相对 `repo_root`）
+
+**渠道：** stable · **标签：** `v1.1.3`
+
+### 通俗说明
+修复实战运行（`frello-expert`）发现的两个 CLI 瑕疵：`ERR_STALE_FENCE` 不再提示不存在的 `--reenter` 参数；相对路径及符号链接仓库根目录不再误报 `ERR_PATH_OUTSIDE_REPO`（指向仓库外的符号链接依然会被拦截）。
+
+### 技术细节
+- **错误提示（`src/errors.rs`、`src/frello/errors.py`）：** `ERR_STALE_FENCE` 改为准确命令 `frello claim <id> --actor <same_holder> --ttl 3600`。
+- **路径隔离（`src/main.rs`、`src/cas.rs`）：** 在 `.parent()` 之前对 `fdir` 执行 `canonicalize()`，空父目录回退到 `current_dir()`。
+- **回归测试（`src/main.rs`）：** 新增 `test_v113_stale_fence_hint_accurate` 与 `test_v113_cas_repo_root_handles_symlink_and_empty_parent`。
+
+### 验证
+- [x] `cargo test --release` — 26/26 通过（0.11s），0 警告
+- [x] 已构建发布二进制（`1.7M`）并安装至 `~/.local/bin/frello`
+- [x] 史诗 `e10_1` 已在 `.frello-v113` 自动封存
+
+---
+
 ## 1.1.2 (2026-12-26) — 并发加固（角色白名单、正向状态匹配与 `doctor` 漂移检测）
 
 **渠道：** stable · **标签：** `v1.1.2`

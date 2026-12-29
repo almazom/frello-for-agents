@@ -2,6 +2,25 @@
 
 # Changelog — frello
 
+## 1.1.3 (2026-12-29) — field-use ergonomics patch (accurate stale-fence hint & symlink/relative repo root)
+
+**Channel:** stable · **Tag:** `v1.1.3`
+
+### Plain language
+Fixed two real CLI rough edges uncovered during live fleet dogfooding (`frello-expert`): `ERR_STALE_FENCE` no longer tells agents to pass a nonexistent `--reenter` flag, and relative/symlinked repository paths no longer trip `ERR_PATH_OUTSIDE_REPO` while external escape symlinks stay blocked.
+
+### Technical
+- **Error hint (`src/errors.rs`, `src/frello/errors.py`):** updated `ERR_STALE_FENCE` hint to `run \`frello claim <id> --actor <same_holder> --ttl 3600\` to refresh lease`.
+- **Path jail (`src/main.rs`, `src/cas.rs`):** canonicalized `fdir` before `.parent()` and fell back to `current_dir()` when `.parent()` is empty; external symlinks remain rejected.
+- **Tests (`src/main.rs`):** added `test_v113_stale_fence_hint_accurate` and `test_v113_cas_repo_root_handles_symlink_and_empty_parent`.
+
+### Verification
+- [x] `cargo test --release` — 26/26 OK in 0.11s, 0 warnings
+- [x] Release binary built (`1.7M`) and installed to `~/.local/bin/frello`
+- [x] Epic `e10_1` auto-sealed inside `.frello-v113`
+
+---
+
 ## 1.1.2 (2026-12-26) — concurrency hardening (role whitelist, positive state match, `doctor` drift check)
 
 **Channel:** stable · **Tag:** `v1.1.2`

@@ -305,7 +305,11 @@ fn actor_name(explicit: Option<&str>) -> String {
 
 fn run(cli: Cli) -> Result<i32> {
     let fdir = find_frello_dir(cli.dir.as_deref());
-    let repo_root = fdir.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
+    let fdir_canon = fdir.canonicalize().unwrap_or_else(|_| fdir.clone());
+    let repo_root = match fdir_canon.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    };
 
     match cli.cmd {
         Cmd::Init { print_agents } => {
@@ -1215,5 +1219,38 @@ mod tests {
         let (vf, _) = claim_node(&db, "r1", "v1", "verifier", 60, false, 250, now + 4).unwrap();
         assert_eq!(verify_node(&db, "r1", "v1", "pass", "ok", Some(sub_seq), Some(vf), "verifier", None).unwrap(), "sealed");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_v113_stale_fence_hint_accurate() {
+        let err = FrelloError::new("ERR_STALE_FENCE", "expired");
+        assert!(!err.hint.contains("--reenter"), "hint must not cite nonexistent --reenter: {}", err.hint);
+        assert!(err.hint.contains("--actor") && err.hint.contains("--ttl"), "unexpected hint: {}", err.hint);
+    }
+
+    #[test]
+    fn test_v113_cas_repo_root_handles_symlink_and_empty_parent() {
+        let base = std::env::temp_dir().join(format!("frello_v113_sym_{}", uuid::Uuid::new_v4()));
+        let real_repo = base.join("real_repo");
+        let link_repo = base.join("link_repo");
+        fs::create_dir_all(real_repo.join(".frello/cas")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real_repo, &link_repo).unwrap();
+        let proof = real_repo.join("proof.log");
+        fs::write(&proof, b"ok symlink").unwrap();
+        let db = FrelloDB::open(real_repo.join(".frello/state.db")).unwrap();
+        db.init_schema().unwrap();
+        // CASStore initialized via symlinked repo root accepts real file inside repo
+        let cas = CASStore::new(link_repo.join(".frello/cas"), link_repo.clone(), 1024 * 1024, 10 * 1024 * 1024).unwrap();
+        let sha = cas.put_file(&db, &proof).unwrap();
+        assert_eq!(sha.len(), 64);
+        // External symlink pointing outside repo MUST still be rejected
+        let outside = base.join("secret.txt");
+        fs::write(&outside, b"nope").unwrap();
+        let bad_link = real_repo.join("escape.txt");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, &bad_link).unwrap();
+        assert_eq!(cas.put_file(&db, &bad_link).unwrap_err().code, "ERR_PATH_OUTSIDE_REPO");
+        let _ = fs::remove_dir_all(&base);
     }
 }
